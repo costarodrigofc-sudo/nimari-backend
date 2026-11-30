@@ -9,7 +9,8 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const path = require('path');
 const { Pool } = require('pg');
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { pipeline } = require('stream');
+const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 
 // ==========================================
 // CONFIGURAÇÃO
@@ -147,6 +148,30 @@ async function ensureSchema() {
   await pool.query(SCHEMA_SQL);
 }
 
+// Converte URLs antigas do R2 (R2_PUBLIC_URL/...) para /media/... (idempotente, roda a cada subida)
+async function migrateMediaUrls() {
+  if (!R2_PUBLIC_URL) return;
+  const prefix = `${R2_PUBLIC_URL}/`;
+  const cut = prefix.length + 1;
+  try {
+    const a = await pool.query(
+      `UPDATE produtos SET imagem = '/media/' || substr(imagem, $2::int) WHERE imagem LIKE $1`,
+      [`${prefix}%`, cut]
+    );
+    const b = await pool.query(
+      `UPDATE produtos SET imagens = (
+         SELECT COALESCE(jsonb_agg(CASE WHEN t.e LIKE $1 THEN '/media/' || substr(t.e, $2::int) ELSE t.e END ORDER BY t.n), '[]'::jsonb)
+         FROM jsonb_array_elements_text(produtos.imagens) WITH ORDINALITY AS t(e, n)
+       )
+       WHERE imagens::text LIKE $3`,
+      [`${prefix}%`, cut, `%${R2_PUBLIC_URL}%`]
+    );
+    if (a.rowCount || b.rowCount) console.log(`[mídia] URLs migradas para /media: imagem=${a.rowCount}, imagens=${b.rowCount}`);
+  } catch (err) {
+    console.error('[mídia] Falha ao migrar URLs de imagem:', err.message);
+  }
+}
+
 // ==========================================
 // MIDDLEWARES
 // ==========================================
@@ -249,7 +274,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem', 'moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem', 'moda-fem','intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -592,7 +617,7 @@ app.post(
   upload.single('file'),
   wrap(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Nenhum arquivo enviado.' });
-    if (!r2Client || !R2_BUCKET_NAME || !R2_PUBLIC_URL) {
+    if (!r2Client || !R2_BUCKET_NAME) {
       return res.status(503).json({ error: 'Cloudflare R2 não configurado nas variáveis de ambiente.' });
     }
 
@@ -621,7 +646,41 @@ app.post(
       })
     );
 
-    res.json({ ok: true, key, url: `${R2_PUBLIC_URL}/${key}` });
+    // A imagem é servida pelo próprio site (rota /media), sem depender de domínio do R2
+    res.json({ ok: true, key, url: `/media/${key}` });
+  })
+);
+
+// ==========================================
+// MÍDIA: serve as imagens do R2 pelo próprio domínio (/media/pasta/arquivo.webp)
+// ==========================================
+app.get(
+  '/media/:pasta/:file',
+  wrap(async (req, res) => {
+    const { pasta, file } = req.params;
+    if (!PASTAS.has(pasta) || !/^[A-Za-z0-9._-]+\.webp$/.test(file)) return res.status(404).end();
+    if (!r2Client || !R2_BUCKET_NAME) return res.status(503).end();
+
+    let obj;
+    try {
+      obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: `${pasta}/${file}` }));
+    } catch (err) {
+      if (err.name === 'NoSuchKey' || (err.$metadata && err.$metadata.httpStatusCode === 404)) {
+        return res.status(404).end();
+      }
+      console.error('Erro ao ler imagem do R2:', err.name, err.message);
+      return res.status(502).end();
+    }
+
+    res.set({
+      'Content-Type': 'image/webp',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+    if (obj.ContentLength) res.set('Content-Length', String(obj.ContentLength));
+    pipeline(obj.Body, res, (err) => {
+      if (err && !res.headersSent) res.status(502).end();
+    });
   })
 );
 
@@ -691,6 +750,7 @@ app.use((err, req, res, _next) => {
 // START
 // ==========================================
 ensureSchema()
+  .then(migrateMediaUrls)
   .then(() => {
     app.listen(PORT, () => console.log(`NIMARI server rodando na porta ${PORT} (frontend: ${PUBLIC_ROOT})`));
   })
