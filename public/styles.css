@@ -586,3 +586,28 @@ footer { background: #1A1A1A; padding: 4rem 2rem 2rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* ══════════════════════════════════════════════
+   NIMARI — Patch de estoque
+   Colar no FINAL do public/styles.css
+   ══════════════════════════════════════════════ */
+
+/* aviso de poucas unidades */
+.product-stock-low {
+  font-size: .7rem; font-weight: 600; letter-spacing: .03em;
+  color: #B85C5C; margin: -.4rem 0 .7rem;
+}
+
+/* produto esgotado */
+.product-card.is-soldout .product-img { filter: grayscale(.85); opacity: .65; }
+.btn-add-cart:disabled,
+.btn-add-cart:disabled:hover {
+  background: #cfc8c6; border-color: #cfc8c6; color: #fff; cursor: not-allowed;
+}
+
+/* selos na janela de detalhes */
+.modal-badge.badge-novo     { background: var(--rose-deep); }
+.modal-badge.badge-oferta   { background: #B85C5C; }
+.modal-badge.badge-vendido  { background: var(--gold); }
+.modal-badge.badge-esgotado { background: #555; }
+.modal-cart-btn:disabled,
+.modal-cart-btn:disabled:hover { cursor: not-allowed; filter: none; transform: none; }

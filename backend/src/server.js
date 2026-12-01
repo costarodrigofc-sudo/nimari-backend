@@ -110,6 +110,7 @@ ALTER TABLE produtos
   ADD COLUMN IF NOT EXISTS ativo BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS wpp TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS mp_link TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS estoque INTEGER,
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -274,7 +275,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem', 'moda-fem','intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -335,6 +336,7 @@ function readFields(body) {
     ['ativo', ['ativo']],
     ['wpp', ['wpp']],
     ['mp_link', ['mp_link', 'mpLink']],
+    ['estoque', ['estoque', 'quantidade']],
   ];
   const out = {};
   for (const [field, keys] of map) {
@@ -377,6 +379,16 @@ function validateProduct(f, opts = {}) {
   const ativoRaw = f.ativo;
   const ativo = !(ativoRaw === false || ativoRaw === 0 || String(ativoRaw).toLowerCase() === 'false');
 
+  // estoque: vazio = não controlar; 0 = esgotado; N = quantidade disponível
+  let estoque = null;
+  if (f.estoque !== undefined && f.estoque !== null && String(f.estoque).trim() !== '') {
+    const n = Number(String(f.estoque).trim().replace(',', '.'));
+    if (!Number.isInteger(n) || n < 0 || n > 1000000) {
+      throw new ValidationError('Estoque deve ser um número inteiro maior ou igual a zero.');
+    }
+    estoque = n;
+  }
+
   const sku =
     text(f.sku, 64).toUpperCase() ||
     (typeof opts.skuFallback === 'function' ? opts.skuFallback(nome, categoria) : randomSku());
@@ -396,6 +408,7 @@ function validateProduct(f, opts = {}) {
     ativo,
     wpp: String(f.wpp ?? '').replace(/\D+/g, '').slice(0, 15),
     mp_link,
+    estoque,
   };
 }
 
@@ -415,6 +428,7 @@ function rowToFields(row) {
     ativo: row.ativo !== false,
     wpp: row.wpp || '',
     mp_link: row.mp_link || '',
+    estoque: row.estoque,
   };
 }
 
@@ -448,17 +462,18 @@ function serialize(row) {
     cat: row.categoria,
     sub: row.subcategoria,
     mpLink: row.mp_link || '',
+    esgotado: row.badge === 'esgotado' || (row.estoque !== null && row.estoque !== undefined && Number(row.estoque) <= 0),
   };
 }
 
 const INSERT_SQL = `
   INSERT INTO produtos
-    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14)`;
+    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15)`;
 
 const insertValues = (p) => [
   p.sku, p.nome, p.descricao, p.categoria, p.subcategoria, p.marca, p.preco, p.preco_antigo,
-  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link,
+  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque,
 ];
 
 // ==========================================
@@ -540,6 +555,7 @@ app.post(
              badge = CASE WHEN EXCLUDED.badge <> 'none' THEN EXCLUDED.badge ELSE produtos.badge END,
              imagem = CASE WHEN EXCLUDED.imagem <> '' THEN EXCLUDED.imagem ELSE produtos.imagem END,
              imagens = CASE WHEN jsonb_array_length(EXCLUDED.imagens) > 0 THEN EXCLUDED.imagens ELSE produtos.imagens END,
+             estoque = COALESCE(EXCLUDED.estoque, produtos.estoque),
              ativo = EXCLUDED.ativo,
              updated_at = NOW()
            RETURNING *, (xmax = 0) AS inserted`,
@@ -583,8 +599,8 @@ const updateProduct = wrap(async (req, res) => {
     `UPDATE produtos SET
        sku = $1, nome = $2, descricao = $3, categoria = $4, subcategoria = $5, marca = $6,
        preco = $7, preco_antigo = $8, badge = $9, imagem = $10, imagens = $11::jsonb,
-       ativo = $12, wpp = $13, mp_link = $14, updated_at = NOW()
-     WHERE id = $15
+       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, updated_at = NOW()
+     WHERE id = $16
      RETURNING *`,
     [...insertValues(p), id]
   );

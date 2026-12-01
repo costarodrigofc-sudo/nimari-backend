@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -128,7 +128,7 @@
           <img src="${esc(img)}" alt="" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
           <div class="info">
             <strong>${esc(p.nome)}${selo}<span class="pill ${p.ativo ? 'on' : ''}">${p.ativo ? 'ativo' : 'inativo'}</span></strong>
-            <span>#${p.id} · ${esc(p.sku)} · ${esc(CAT_LABEL[p.categoria] || p.categoria)} · ${brl(p.preco)}</span>
+            <span>#${p.id} · ${esc(p.sku)} · ${esc(CAT_LABEL[p.categoria] || p.categoria)} · ${brl(p.preco)}${p.estoque === null || p.estoque === undefined ? '' : ' · estoque: ' + p.estoque}</span>
           </div>
           <div class="acts" style="display:flex;gap:8px;">
             <button type="button" class="btn sec sm" onclick="alternarAtivo(${p.id})">${p.ativo ? 'Desativar' : 'Ativar'}</button>
@@ -165,7 +165,7 @@
   function limparForm() {
     editId = null;
     imagens = [];
-    ['f-nome', 'f-preco', 'f-antigo', 'f-marca', 'f-desc', 'f-wpp', 'f-mp'].forEach((id) => ($(id).value = ''));
+    ['f-nome', 'f-preco', 'f-antigo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp'].forEach((id) => ($(id).value = ''));
     $('f-cat').value = 'cosmeticos';
     syncSubs('');
     $('f-badge').value = 'none';
@@ -195,6 +195,7 @@
     syncSubs(p.subcategoria || '');
     $('f-badge').value = p.badge || 'none';
     $('f-marca').value = p.marca || '';
+    $('f-estoque').value = p.estoque ?? '';
     $('f-desc').value = p.descricao || '';
     $('f-wpp').value = p.wpp || '';
     $('f-mp').value = p.mp_link || '';
@@ -272,6 +273,7 @@
       descricao: $('f-desc').value.trim(),
       wpp: $('f-wpp').value.trim(),
       mp_link: $('f-mp').value.trim(),
+      estoque: $('f-estoque').value.trim(),
       ativo: $('f-ativo').checked,
       imagem: imagens[0] || '',
       imagens: [...imagens],
@@ -312,8 +314,8 @@
   window.baixarModelo = function () {
     if (!window.XLSX) return toast('Biblioteca de planilha não carregou.', true);
     const ws = XLSX.utils.json_to_sheet([
-      { codigo: '', nome: 'Sabonete Líquido', preco: '39,90', preco_antigo: '49,90', categoria: 'cosmeticos', subcategoria: 'pele', descricao: 'Hidratação diária', imagem: '', selo: 'novo' },
-      { codigo: '', nome: 'Conjunto Renda', preco: '89,90', preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', descricao: 'Conforto e elegância', imagem: '', selo: '' },
+      { codigo: '', nome: 'Sabonete Líquido', preco: '39,90', preco_antigo: '49,90', categoria: 'cosmeticos', subcategoria: 'pele', descricao: 'Hidratação diária', imagem: '', selo: 'novo', estoque: 10 },
+      { codigo: '', nome: 'Conjunto Renda', preco: '89,90', preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', descricao: 'Conforto e elegância', imagem: '', selo: '', estoque: '' },
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Produtos');
@@ -339,6 +341,7 @@
             descricao: String(r.descricao || '').trim(),
             imagem: String(r.imagem || '').trim(),
             badge: String(r.selo || r.badge || 'none').trim().toLowerCase() || 'none',
+            estoque: r.estoque ?? '',
           }))
           .filter((x) => x.nome);
       } catch {
