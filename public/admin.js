@@ -128,7 +128,7 @@
           <img src="${esc(img)}" alt="" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
           <div class="info">
             <strong>${esc(p.nome)}${selo}<span class="pill ${p.ativo ? 'on' : ''}">${p.ativo ? 'ativo' : 'inativo'}</span></strong>
-            <span>#${p.id} · ${esc(p.sku)} · ${esc(CAT_LABEL[p.categoria] || p.categoria)} · ${brl(p.preco)}${p.estoque === null || p.estoque === undefined ? '' : ' · estoque: ' + p.estoque}</span>
+            <span>#${p.id} · ${esc(p.sku)} · ${esc(CAT_LABEL[p.categoria] || p.categoria)} · ${brl(p.preco)}${p.estoque === null || p.estoque === undefined ? '' : ' · estoque: ' + p.estoque}${(p.variacoes || []).length ? ' · ' + p.variacoes.length + ' variações' : ''}</span>
           </div>
           <div class="acts" style="display:flex;gap:8px;">
             <button type="button" class="btn sec sm" onclick="alternarAtivo(${p.id})">${p.ativo ? 'Desativar' : 'Ativar'}</button>
@@ -172,7 +172,11 @@
     $('f-ativo').checked = true;
     $('f-files').value = '';
     $('formMsg').textContent = '';
+    variacoes = [];
+    $('grade-cores').value = '';
+    document.querySelectorAll('#grade-sizes input').forEach((el) => { el.checked = false; });
     renderImagens();
+    renderVariacoes();
   }
 
   window.novoProduto = function () {
@@ -202,6 +206,8 @@
     $('f-ativo').checked = p.ativo !== false;
     imagens = Array.isArray(p.imagens) && p.imagens.length ? [...p.imagens] : p.imagem ? [p.imagem] : [];
     renderImagens();
+    variacoes = (Array.isArray(p.variacoes) ? p.variacoes : []).map((v) => ({ tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? '' }));
+    renderVariacoes();
     $('formTitulo').textContent = `Editando #${p.id} · ${p.sku}`;
     $('tabForm').textContent = 'Editando produto';
     $('btnExcluir').classList.remove('hidden');
@@ -274,6 +280,7 @@
       wpp: $('f-wpp').value.trim(),
       mp_link: $('f-mp').value.trim(),
       estoque: $('f-estoque').value.trim(),
+      variacoes: variacoes.map((v) => ({ tamanho: v.tamanho || '', cor: String(v.cor || '').trim(), estoque: v.estoque })),
       ativo: $('f-ativo').checked,
       imagem: imagens[0] || '',
       imagens: [...imagens],
@@ -379,6 +386,82 @@
     } finally {
       $('btnLote').disabled = false;
     }
+  };
+
+  /* ── VARIAÇÕES (tamanho e cor) ── */
+  let variacoes = [];
+  const TAMANHOS = ['PP', 'P', 'M', 'G', 'GG', 'Único'];
+
+  function somaVariacoes() {
+    if (!variacoes.length) return null;
+    let soma = 0;
+    for (const v of variacoes) {
+      if (v.estoque === '' || v.estoque === null || v.estoque === undefined) return null;
+      const n = Number(v.estoque);
+      if (!Number.isFinite(n)) return null;
+      soma += n;
+    }
+    return soma;
+  }
+
+  function renderVariacoes() {
+    const box = $('variacoes');
+    box.innerHTML = variacoes.length
+      ? variacoes.map((v, i) => `
+        <div class="var-row">
+          <select onchange="updVar(${i}, 'tamanho', this.value)">
+            <option value="">Sem tamanho</option>
+            ${TAMANHOS.map((t) => `<option value="${t}" ${v.tamanho === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+          <input value="${esc(v.cor)}" placeholder="Cor" maxlength="40" onchange="updVar(${i}, 'cor', this.value)">
+          <input value="${esc(v.estoque)}" placeholder="Estoque" inputmode="numeric" onchange="updVar(${i}, 'estoque', this.value)">
+          <button type="button" class="btn del sm" onclick="removerVariacao(${i})">✕</button>
+        </div>`).join('')
+      : '<p class="hint">Nenhuma variação. O produto usa apenas o campo Estoque.</p>';
+
+    const campo = $('f-estoque');
+    const tem = variacoes.length > 0;
+    campo.disabled = tem;
+    if (tem) {
+      const soma = somaVariacoes();
+      campo.value = soma === null ? '' : soma;
+      campo.placeholder = 'Soma das variações';
+    } else {
+      campo.placeholder = 'Em branco = não controlar';
+    }
+  }
+
+  window.updVar = function (i, campo, valor) {
+    if (!variacoes[i]) return;
+    variacoes[i][campo] = valor;
+    renderVariacoes();
+  };
+
+  window.addVariacao = function () {
+    variacoes.push({ tamanho: '', cor: '', estoque: '' });
+    renderVariacoes();
+  };
+
+  window.removerVariacao = function (i) {
+    variacoes.splice(i, 1);
+    renderVariacoes();
+  };
+
+  window.gerarGrade = function () {
+    const tams = [...document.querySelectorAll('#grade-sizes input:checked')].map((el) => el.value);
+    const cores = $('grade-cores').value.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!tams.length && !cores.length) { toast('Marque tamanhos e/ou informe cores.', true); return; }
+    let novos = 0;
+    for (const t of tams.length ? tams : ['']) {
+      for (const c of cores.length ? cores : ['']) {
+        if (variacoes.some((v) => v.tamanho === t && String(v.cor).toLowerCase() === c.toLowerCase())) continue;
+        variacoes.push({ tamanho: t, cor: c, estoque: '' });
+        novos += 1;
+      }
+    }
+    variacoes.sort((a, b) => TAMANHOS.indexOf(a.tamanho) - TAMANHOS.indexOf(b.tamanho) || String(a.cor).localeCompare(String(b.cor), 'pt-BR'));
+    renderVariacoes();
+    toast(`${novos} variação(ões) criada(s). Preencha o estoque de cada uma.`);
   };
 
   /* ── PEDIDOS ── */

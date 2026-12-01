@@ -111,6 +111,7 @@ ALTER TABLE produtos
   ADD COLUMN IF NOT EXISTS wpp TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS mp_link TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS estoque INTEGER,
+  ADD COLUMN IF NOT EXISTS variacoes JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -349,6 +350,7 @@ function readFields(body) {
     ['wpp', ['wpp']],
     ['mp_link', ['mp_link', 'mpLink']],
     ['estoque', ['estoque', 'quantidade']],
+    ['variacoes', ['variacoes']],
   ];
   const out = {};
   for (const [field, keys] of map) {
@@ -360,6 +362,59 @@ function readFields(body) {
     }
   }
   return out;
+}
+
+// ---- Variações (tamanho e cor) ----
+const TAMANHOS = ['PP', 'P', 'M', 'G', 'GG', 'Único'];
+
+function normalizeTamanho(v) {
+  const raw = String(v ?? '').trim();
+  if (!raw) return '';
+  const low = raw.toLowerCase();
+  if (['unico', 'único', 'u', 'tu', 'tamanho unico', 'tamanho único'].includes(low)) return 'Único';
+  const up = raw.toUpperCase();
+  if (TAMANHOS.includes(up)) return up;
+  throw new ValidationError(`Tamanho inválido: ${raw.slice(0, 20)}. Use PP, P, M, G, GG ou Único.`);
+}
+
+function parseEstoque(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const n = Number(String(v).trim().replace(',', '.'));
+  if (!Number.isInteger(n) || n < 0 || n > 1000000) {
+    throw new ValidationError('Estoque deve ser um número inteiro maior ou igual a zero.');
+  }
+  return n;
+}
+
+function cleanVariacoes(v) {
+  if (v === undefined || v === null || v === '') return [];
+  if (!Array.isArray(v)) throw new ValidationError('Variações inválidas.');
+  if (v.length > 60) throw new ValidationError('Máximo de 60 variações por produto.');
+  const seen = new Set();
+  const out = [];
+  for (const raw of v) {
+    const tamanho = normalizeTamanho(raw && raw.tamanho);
+    const cor = text(raw && raw.cor, 40);
+    if (!tamanho && !cor) throw new ValidationError('Cada variação precisa de tamanho ou cor.');
+    const key = `${tamanho}|${cor.toLowerCase()}`;
+    if (seen.has(key)) {
+      throw new ValidationError(`Variação repetida: ${[tamanho, cor].filter(Boolean).join(', ')}.`);
+    }
+    seen.add(key);
+    out.push({ tamanho, cor, estoque: parseEstoque(raw && raw.estoque) });
+  }
+  return out;
+}
+
+const sameStr = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const findVar = (vars, tamanho, cor) => vars.find((v) => sameStr(v.tamanho, tamanho) && sameStr(v.cor, cor));
+const varLabel = (tamanho, cor) => [tamanho, cor].filter(Boolean).join(', ');
+
+// Soma do estoque das variações (null se alguma não controla estoque)
+function totalVariacoes(vars) {
+  if (!vars.length) return null;
+  if (vars.some((v) => v.estoque === null || v.estoque === undefined)) return null;
+  return vars.reduce((acc, v) => acc + Number(v.estoque), 0);
 }
 
 // Valida um produto COMPLETO e devolve os valores prontos para o banco
@@ -401,6 +456,10 @@ function validateProduct(f, opts = {}) {
     estoque = n;
   }
 
+  // com variações, o estoque do produto é a soma das variações
+  const variacoes = cleanVariacoes(f.variacoes);
+  if (variacoes.length) estoque = totalVariacoes(variacoes);
+
   const sku =
     text(f.sku, 64).toUpperCase() ||
     (typeof opts.skuFallback === 'function' ? opts.skuFallback(nome, categoria) : randomSku());
@@ -421,6 +480,7 @@ function validateProduct(f, opts = {}) {
     wpp: String(f.wpp ?? '').replace(/\D+/g, '').slice(0, 15),
     mp_link,
     estoque,
+    variacoes,
   };
 }
 
@@ -441,6 +501,7 @@ function rowToFields(row) {
     wpp: row.wpp || '',
     mp_link: row.mp_link || '',
     estoque: row.estoque,
+    variacoes: Array.isArray(row.variacoes) ? row.variacoes : [],
   };
 }
 
@@ -480,12 +541,12 @@ function serialize(row) {
 
 const INSERT_SQL = `
   INSERT INTO produtos
-    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15)`;
+    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque, variacoes)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::jsonb)`;
 
 const insertValues = (p) => [
   p.sku, p.nome, p.descricao, p.categoria, p.subcategoria, p.marca, p.preco, p.preco_antigo,
-  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque,
+  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque, JSON.stringify(p.variacoes),
 ];
 
 // ==========================================
@@ -567,7 +628,7 @@ app.post(
              badge = CASE WHEN EXCLUDED.badge <> 'none' THEN EXCLUDED.badge ELSE produtos.badge END,
              imagem = CASE WHEN EXCLUDED.imagem <> '' THEN EXCLUDED.imagem ELSE produtos.imagem END,
              imagens = CASE WHEN jsonb_array_length(EXCLUDED.imagens) > 0 THEN EXCLUDED.imagens ELSE produtos.imagens END,
-             estoque = COALESCE(EXCLUDED.estoque, produtos.estoque),
+             estoque = CASE WHEN jsonb_array_length(produtos.variacoes) > 0 THEN produtos.estoque ELSE COALESCE(EXCLUDED.estoque, produtos.estoque) END,
              ativo = EXCLUDED.ativo,
              updated_at = NOW()
            RETURNING *, (xmax = 0) AS inserted`,
@@ -611,8 +672,8 @@ const updateProduct = wrap(async (req, res) => {
     `UPDATE produtos SET
        sku = $1, nome = $2, descricao = $3, categoria = $4, subcategoria = $5, marca = $6,
        preco = $7, preco_antigo = $8, badge = $9, imagem = $10, imagens = $11::jsonb,
-       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, updated_at = NOW()
-     WHERE id = $16
+       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, variacoes = $16::jsonb, updated_at = NOW()
+     WHERE id = $17
      RETURNING *`,
     [...insertValues(p), id]
   );
@@ -659,6 +720,12 @@ const serializePedido = (r) => ({
   updated_at: r.updated_at,
 });
 
+const lerProdutoLock = (r) => ({
+  ...r,
+  estoque: r.estoque === null || r.estoque === undefined ? null : Number(r.estoque),
+  variacoes: Array.isArray(r.variacoes) ? r.variacoes.map((v) => ({ ...v })) : [],
+});
+
 // Cria o pedido: preço e estoque vêm SEMPRE do banco (nunca do navegador) e o estoque baixa na hora
 app.post(
   '/api/pedidos',
@@ -674,65 +741,105 @@ app.post(
     if (!brutos.length) throw new ValidationError('O carrinho está vazio.');
     if (brutos.length > 30) throw new ValidationError('Itens demais no pedido.');
 
-    const qtds = new Map();
+    // junta linhas repetidas do mesmo produto + tamanho + cor
+    const pedidos = new Map();
     for (const it of brutos) {
       const id = Number(it && it.id);
       const qty = Number(it && it.qty);
       if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 99) {
         throw new ValidationError('Item inválido no carrinho.');
       }
-      qtds.set(id, (qtds.get(id) || 0) + qty);
+      const tamanho = text(it.tamanho, 10);
+      const cor = text(it.cor, 40);
+      const chave = `${id}|${tamanho.toLowerCase()}|${cor.toLowerCase()}`;
+      const atual = pedidos.get(chave);
+      if (atual) atual.qty += qty;
+      else pedidos.set(chave, { id, qty, tamanho, cor });
     }
-    const ids = [...qtds.keys()].sort((a, c) => a - c); // ordem fixa evita travas entre pedidos simultâneos
+    const lista = [...pedidos.values()].sort((a, c) => a.id - c.id); // ordem fixa evita travas entre pedidos simultâneos
+    const ids = [...new Set(lista.map((i) => i.id))];
 
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        'SELECT id, sku, nome, preco, estoque, ativo, badge FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+        'SELECT id, sku, nome, preco, estoque, ativo, badge, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
         [ids]
       );
-      const porId = new Map(rows.map((r) => [r.id, r]));
+      const prods = new Map(rows.map((r) => [r.id, lerProdutoLock(r)]));
 
       const problemas = [];
       const itens = [];
+      const alterados = new Set();
       let total = 0;
 
-      for (const id of ids) {
-        const p = porId.get(id);
-        const qty = qtds.get(id);
+      for (const it of lista) {
+        const p = prods.get(it.id);
+        const base = { id: it.id, nome: p ? p.nome : 'Produto', tamanho: it.tamanho, cor: it.cor };
         if (!p || !p.ativo) {
-          problemas.push({ id, nome: p ? p.nome : 'Produto', motivo: 'indisponivel', disponivel: 0 });
+          problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
           continue;
         }
-        const disp = p.estoque === null ? null : Number(p.estoque);
+
+        let v = null;
+        let disp;
+        if (p.variacoes.length) {
+          v = findVar(p.variacoes, it.tamanho, it.cor);
+          if (!v) {
+            problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
+            continue;
+          }
+          disp = v.estoque === null || v.estoque === undefined ? null : Number(v.estoque);
+        } else {
+          disp = p.estoque;
+        }
+
         if (p.badge === 'esgotado' || (disp !== null && disp <= 0)) {
-          problemas.push({ id, nome: p.nome, motivo: 'esgotado', disponivel: 0 });
+          problemas.push({ ...base, motivo: 'esgotado', disponivel: 0 });
           continue;
         }
-        if (disp !== null && qty > disp) {
-          problemas.push({ id, nome: p.nome, motivo: 'insuficiente', disponivel: disp });
+        if (disp !== null && it.qty > disp) {
+          problemas.push({ ...base, motivo: 'insuficiente', disponivel: disp });
           continue;
         }
+
         const preco = Number(p.preco);
-        const subtotal = Number((preco * qty).toFixed(2));
-        itens.push({ produto_id: id, sku: p.sku, nome: p.nome, preco, qty, subtotal });
+        const subtotal = Number((preco * it.qty).toFixed(2));
+        const tam = v ? v.tamanho || '' : '';
+        const cor = v ? v.cor || '' : '';
+        itens.push({
+          produto_id: it.id, sku: p.sku, nome: p.nome, tamanho: tam, cor, variacao: varLabel(tam, cor),
+          preco, qty: it.qty, subtotal,
+        });
         total += subtotal;
+
         if (disp !== null) {
-          await client.query('UPDATE produtos SET estoque = estoque - $1, updated_at = NOW() WHERE id = $2', [qty, id]);
+          if (v) v.estoque = disp - it.qty;
+          else p.estoque = disp - it.qty;
+          alterados.add(it.id);
         }
       }
 
       if (problemas.length) {
         await client.query('ROLLBACK');
         const detail = problemas
-          .map((p) =>
-            p.motivo === 'insuficiente'
-              ? `${p.nome}: restam apenas ${p.disponivel}`
-              : `${p.nome}: ${p.motivo === 'esgotado' ? 'esgotado' : 'indisponível'}`
-          )
+          .map((p) => {
+            const lab = varLabel(p.tamanho, p.cor);
+            const nomeP = lab ? `${p.nome} (${lab})` : p.nome;
+            if (p.motivo === 'insuficiente') return `${nomeP}: restam apenas ${p.disponivel}`;
+            return `${nomeP}: ${p.motivo === 'esgotado' ? 'esgotado' : 'indisponível'}`;
+          })
           .join(' | ');
         return res.status(409).json({ error: 'Alguns itens mudaram de disponibilidade.', detail, problemas });
+      }
+
+      for (const id of alterados) {
+        const p = prods.get(id);
+        const novoEstoque = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
+        await client.query(
+          'UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3',
+          [novoEstoque, JSON.stringify(p.variacoes), id]
+        );
       }
 
       const ins = await client.query(
@@ -759,7 +866,7 @@ app.get(
   })
 );
 
-// Muda o status. Cancelar devolve o estoque; pedido cancelado não pode ser reaberto.
+// Muda o status. Cancelar devolve o estoque (por variação, quando houver); cancelado não reabre.
 app.patch(
   '/api/pedidos/:id',
   requireAdmin,
@@ -785,15 +892,44 @@ app.patch(
       if (ped.status === 'cancelado') {
         throw new ValidationError('Pedido cancelado não pode ser reaberto. Peça à cliente para fazer um novo pedido.');
       }
+
       if (status === 'cancelado') {
         const itens = Array.isArray(ped.itens) ? ped.itens : [];
-        for (const it of itens) {
-          await client.query(
-            'UPDATE produtos SET estoque = estoque + $1, updated_at = NOW() WHERE id = $2 AND estoque IS NOT NULL',
-            [Number(it.qty) || 0, Number(it.produto_id)]
+        const ids = [...new Set(itens.map((i) => Number(i.produto_id)).filter((n) => Number.isInteger(n) && n > 0))].sort((a, c) => a - c);
+        if (ids.length) {
+          const { rows } = await client.query(
+            'SELECT id, estoque, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+            [ids]
           );
+          const prods = new Map(rows.map((r) => [r.id, lerProdutoLock(r)]));
+          const alterados = new Set();
+          for (const it of itens) {
+            const pid = Number(it.produto_id);
+            const p = prods.get(pid);
+            const qty = Number(it.qty) || 0;
+            if (!p || qty <= 0) continue;
+            if (it.tamanho || it.cor) {
+              const v = findVar(p.variacoes, it.tamanho, it.cor);
+              if (v && v.estoque !== null && v.estoque !== undefined) {
+                v.estoque = Number(v.estoque) + qty;
+                alterados.add(pid);
+              }
+            } else if (p.estoque !== null && !p.variacoes.length) {
+              p.estoque += qty;
+              alterados.add(pid);
+            }
+          }
+          for (const pid of alterados) {
+            const p = prods.get(pid);
+            const novo = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
+            await client.query(
+              'UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3',
+              [novo, JSON.stringify(p.variacoes), pid]
+            );
+          }
         }
       }
+
       const up = await client.query('UPDATE pedidos_loja SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *', [status, id]);
       await client.query('COMMIT');
       res.json(serializePedido(up.rows[0]));

@@ -68,6 +68,10 @@
     .pedido .acts { display: flex; flex-wrap: wrap; gap: 8px; }
     .st { display: inline-block; font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 11px; border-radius: 999px; }
     .st-novo { background: #b8862b; } .st-separado { background: #2f6fa3; } .st-entregue { background: var(--ok); } .st-cancelado { background: #555; }
+    .grade { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; margin-bottom: 10px; }
+    .chk { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 6px 0; text-transform: none; letter-spacing: 0; font-size: .9rem; color: var(--txt); font-weight: 400; }
+    .var-row { display: grid; grid-template-columns: 130px 1fr 110px auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+    @media (max-width: 560px) { .var-row { grid-template-columns: 1fr 1fr; } }
     .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(90px); background: #000; border-left: 3px solid var(--acc2); padding: 11px 22px; border-radius: 999px; font-size: .86rem; opacity: 0; transition: transform .35s, opacity .3s; z-index: 50; pointer-events: none; }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .toast.err { border-left-color: #e05a5a; }
@@ -143,6 +147,24 @@
         <div><label for="f-wpp">WhatsApp específico (opcional)</label><input id="f-wpp" placeholder="5598..." inputmode="numeric"></div>
         <div><label for="f-mp">Link Mercado Pago (opcional)</label><input id="f-mp" placeholder="https://..."></div>
         <div class="full">
+          <label>Variações (tamanho e cor)</label>
+          <div class="hint" style="margin-bottom:8px;">Opcional. Com variações, cada tamanho/cor tem o próprio estoque e o campo "Estoque" acima vira a soma delas.</div>
+          <div class="grade">
+            <div id="grade-sizes">
+              <label class="chk"><input type="checkbox" value="PP"> PP</label>
+              <label class="chk"><input type="checkbox" value="P"> P</label>
+              <label class="chk"><input type="checkbox" value="M"> M</label>
+              <label class="chk"><input type="checkbox" value="G"> G</label>
+              <label class="chk"><input type="checkbox" value="GG"> GG</label>
+              <label class="chk"><input type="checkbox" value="Único"> Tamanho único</label>
+            </div>
+            <input id="grade-cores" placeholder="Cores separadas por vírgula (ex.: Preto, Nude)">
+            <button type="button" class="btn sec sm" onclick="gerarGrade()">Gerar combinações</button>
+          </div>
+          <div id="variacoes"></div>
+          <button type="button" class="btn sec sm" style="margin-top:8px;" onclick="addVariacao()">+ Adicionar variação</button>
+        </div>
+        <div class="full">
           <label>Imagens (a primeira é a principal)</label>
           <input id="f-files" type="file" accept="image/*" multiple onchange="enviarImagens(this)">
           <div class="hint">Você pode escolher várias fotos de uma vez. Elas são convertidas para WebP automaticamente.</div>
@@ -195,6 +217,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=4"></script>
+<script src="admin.js?v=5"></script>
 </body>
 </html>

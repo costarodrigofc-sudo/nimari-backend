@@ -116,6 +116,7 @@
       imagem: mainImg,
       imagens: allImgs,
       estoque: Number.isFinite(estoque) ? estoque : null,
+      variacoes: Array.isArray(raw.variacoes) ? raw.variacoes : [],
       esgotado: badge === 'esgotado' || (Number.isFinite(estoque) && estoque <= 0),
       created_at: raw.created_at || new Date().toISOString(),
     };
@@ -293,7 +294,7 @@
               </div>
               ${low ? `<p class="product-stock-low">${p.estoque === 1 ? 'Última unidade' : `Últimas ${p.estoque} unidades`}</p>` : ''}
               <div class="product-actions" onclick="event.stopPropagation()">
-                <button type="button" class="btn-add-cart" ${p.esgotado ? 'disabled' : ''} onclick="addToCartById('${id}')">${p.esgotado ? 'Esgotado' : 'Adicionar'}</button>
+                <button type="button" class="btn-add-cart" ${p.esgotado ? 'disabled' : ''} onclick="${p.variacoes.length ? `openProductModal('${id}')` : `addToCartById('${id}')`}">${p.esgotado ? 'Esgotado' : p.variacoes.length ? 'Escolher' : 'Adicionar'}</button>
                 <button type="button" class="btn-details" onclick="openProductModal('${id}')">Detalhes</button>
               </div>
             </div>
@@ -376,12 +377,15 @@
       oldEl.style.display = oldNum > prod.preco ? '' : 'none';
     }
 
-    const cartBtn = $('modalCartBtn');
-    if (cartBtn) {
-      cartBtn.disabled = prod.esgotado;
-      cartBtn.style.opacity = prod.esgotado ? '.5' : '';
-      cartBtn.style.cursor = prod.esgotado ? 'not-allowed' : '';
+    state.selTam = '';
+    state.selCor = '';
+    if (prod.variacoes.length) {
+      const { tams, cores } = variantOptions(prod);
+      if (tams.length === 1) state.selTam = tams[0];
+      if (cores.length === 1) state.selCor = cores[0];
     }
+    renderVariantPicker();
+    atualizarBotaoModal();
 
     const phone = prod.wpp || state.config.wppNumber || DEFAULT_WPP;
     const msg = encodeURIComponent(
@@ -408,6 +412,105 @@
       overlay.style.display = 'flex';
     }
   };
+
+  /* ── VARIAÇÕES (tamanho e cor) ── */
+  const TAMANHO_ORDEM = ['PP', 'P', 'M', 'G', 'GG', 'Único'];
+  const varDisponivel = (v) => v.estoque === null || v.estoque === undefined || Number(v.estoque) > 0;
+  const varLabel = (tam, cor) => [tam, cor].filter(Boolean).join(', ');
+  const sameCor = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+  const cartKey = (id, tam, cor) => `${id}|${tam || ''}|${String(cor || '').toLowerCase()}`;
+
+  function variantOptions(prod) {
+    const vs = prod.variacoes || [];
+    return {
+      tams: [...new Set(vs.map((v) => v.tamanho).filter(Boolean))].sort((a, b) => TAMANHO_ORDEM.indexOf(a) - TAMANHO_ORDEM.indexOf(b)),
+      cores: [...new Set(vs.map((v) => v.cor).filter(Boolean))],
+    };
+  }
+
+  function selectedVariation() {
+    const prod = state.activeProduct;
+    if (!prod || !prod.variacoes.length) return null;
+    const { tams, cores } = variantOptions(prod);
+    if ((tams.length && !state.selTam) || (cores.length && !state.selCor)) return null;
+    return (
+      prod.variacoes.find(
+        (v) => (v.tamanho || '') === (tams.length ? state.selTam : '') && sameCor(v.cor, cores.length ? state.selCor : '')
+      ) || null
+    );
+  }
+
+  function chipHtml(kind, val, ok, sel) {
+    return `<button type="button" class="var-chip ${sel ? 'sel' : ''}" data-kind="${kind}" data-val="${escapeAttr(val)}" ${ok ? '' : 'disabled'} onclick="pickVariant(this)">${escapeHtml(val)}</button>`;
+  }
+
+  function renderVariantPicker() {
+    const prod = state.activeProduct;
+    let box = document.getElementById('modalVariants');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'modalVariants';
+      document.querySelector('.modal-price-row')?.after(box);
+    }
+    if (!prod || !prod.variacoes.length) { box.innerHTML = ''; return; }
+    const { tams, cores } = variantOptions(prod);
+    const vs = prod.variacoes;
+    const okTam = (t) => vs.some((v) => v.tamanho === t && (!state.selCor || sameCor(v.cor, state.selCor)) && varDisponivel(v));
+    const okCor = (c) => vs.some((v) => sameCor(v.cor, c) && (!state.selTam || v.tamanho === state.selTam) && varDisponivel(v));
+    box.innerHTML =
+      (tams.length
+        ? `<div class="var-group"><span class="var-label">Tamanho</span><div class="var-chips">${tams.map((t) => chipHtml('tam', t, okTam(t), state.selTam === t)).join('')}</div></div>`
+        : '') +
+      (cores.length
+        ? `<div class="var-group"><span class="var-label">Cor</span><div class="var-chips">${cores.map((c) => chipHtml('cor', c, okCor(c), !!state.selCor && sameCor(state.selCor, c))).join('')}</div></div>`
+        : '') +
+      '<p class="var-hint" id="varHint"></p>';
+    atualizarBotaoModal();
+  }
+
+  window.pickVariant = function (el) {
+    const { kind, val } = el.dataset;
+    if (kind === 'tam') state.selTam = state.selTam === val ? '' : val;
+    else state.selCor = state.selCor && sameCor(state.selCor, val) ? '' : val;
+    renderVariantPicker();
+  };
+
+  function atualizarBotaoModal() {
+    const prod = state.activeProduct;
+    const btn = document.getElementById('modalCartBtn');
+    if (!prod || !btn) return;
+    let bloquear = prod.esgotado;
+    let dica = '';
+    let aviso = false;
+
+    if (prod.variacoes.length && !prod.esgotado) {
+      const { tams, cores } = variantOptions(prod);
+      const v = selectedVariation();
+      const faltam = [];
+      if (tams.length && !state.selTam) faltam.push('o tamanho');
+      if (cores.length && !state.selCor) faltam.push('a cor');
+      if (!v) {
+        bloquear = true;
+        dica = faltam.length ? `Escolha ${faltam.join(' e ')} para continuar.` : 'Combinação indisponível.';
+      } else if (!varDisponivel(v)) {
+        bloquear = true;
+        dica = 'Essa opção está esgotada.';
+        aviso = true;
+      } else if (v.estoque !== null && v.estoque !== undefined && Number(v.estoque) <= LOW_STOCK) {
+        dica = Number(v.estoque) === 1 ? 'Última unidade desta opção.' : `Restam ${v.estoque} unidades desta opção.`;
+        aviso = true;
+      }
+    }
+
+    btn.disabled = bloquear;
+    btn.style.opacity = bloquear ? '.5' : '';
+    btn.style.cursor = bloquear ? 'not-allowed' : '';
+    const hint = document.getElementById('varHint');
+    if (hint) {
+      hint.textContent = dica;
+      hint.classList.toggle('warn', aviso);
+    }
+  }
 
   window.selectModalThumb = function (url, el) {
     state.activeImage = url;
@@ -443,46 +546,69 @@
 
   window.addToCartById = function (id) {
     const prod = findProduct(id);
-    if (prod) addItemToCart(prod);
+    if (!prod) return;
+    if (prod.variacoes.length) { window.openProductModal(id); return; }
+    addItemToCart(prod);
   };
 
   window.addToCartFromModal = function () {
-    if (state.activeProduct) addItemToCart(state.activeProduct);
+    const prod = state.activeProduct;
+    if (!prod) return;
+    if (prod.variacoes.length) {
+      const v = selectedVariation();
+      if (!v) { showToast('Escolha o tamanho e a cor.'); return; }
+      addItemToCart(prod, v);
+    } else {
+      addItemToCart(prod);
+    }
   };
 
-  function addItemToCart(prod) {
+  function addItemToCart(prod, variacao) {
     if (prod.esgotado) {
       showToast('Produto esgotado.');
       return;
     }
-    const existing = state.cart.find((item) => String(item.id) === String(prod.id));
+    const tam = variacao ? variacao.tamanho || '' : '';
+    const cor = variacao ? variacao.cor || '' : '';
+    if (variacao && !varDisponivel(variacao)) {
+      showToast('Essa opção está esgotada.');
+      return;
+    }
+    const limite = variacao
+      ? (variacao.estoque === undefined ? null : variacao.estoque)
+      : prod.estoque;
+    const key = cartKey(prod.id, tam, cor);
+    const existing = state.cart.find((item) => item.key === key);
     const atual = existing ? existing.qty : 0;
-    if (prod.estoque !== null && atual + 1 > prod.estoque) {
-      showToast(`Só temos ${prod.estoque} unidade(s) em estoque.`);
+    if (limite !== null && limite !== undefined && atual + 1 > limite) {
+      showToast(`Só temos ${limite} unidade(s) em estoque.`);
       return;
     }
     if (existing) {
       existing.qty += 1;
-      existing.estoque = prod.estoque;
+      existing.estoque = limite ?? null;
     } else {
       state.cart.push({
+        key,
         id: prod.id,
         nome: prod.nome,
+        tamanho: tam,
+        cor,
         preco: prod.preco,
         imagem: prod.imagem || FALLBACK_IMG,
-        estoque: prod.estoque,
+        estoque: limite ?? null,
         qty: 1,
       });
     }
     saveAllToStorage();
     renderCart();
-    showToast(`${prod.nome} adicionado ao carrinho!`);
+    const lab = varLabel(tam, cor);
+    showToast(`${prod.nome}${lab ? ` (${lab})` : ''} adicionado ao carrinho!`);
   }
 
-  window.changeCartQty = function (id, delta) {
-    const idx = state.cart.findIndex((item) => String(item.id) === String(id));
-    if (idx === -1) return;
+  window.changeCartQty = function (idx, delta) {
     const item = state.cart[idx];
+    if (!item) return;
     const novo = item.qty + delta;
     if (delta > 0 && item.estoque !== null && item.estoque !== undefined && novo > item.estoque) {
       showToast(`Só temos ${item.estoque} unidade(s) em estoque.`);
@@ -524,18 +650,19 @@
 
     if ($('cartList')) {
       $('cartList').innerHTML = state.cart
-        .map((item) => {
-          const id = escapeAttr(String(item.id));
+        .map((item, idx) => {
+          const lab = varLabel(item.tamanho, item.cor);
           return `
           <li class="cart-item">
             <img src="${escapeAttr(item.imagem)}" alt="${escapeAttr(item.nome)}" class="cart-item-img" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
             <div class="cart-item-info">
               <p class="cart-item-name">${escapeHtml(item.nome)}</p>
+              ${lab ? `<p class="cart-item-var">${escapeHtml(lab)}</p>` : ''}
               <p class="cart-item-price">${formatBRL(parsePriceNum(item.preco) * item.qty)}</p>
               <div class="cart-item-qty">
-                <button type="button" onclick="changeCartQty('${id}', -1)">-</button>
+                <button type="button" onclick="changeCartQty(${idx}, -1)">-</button>
                 <span>${item.qty}</span>
-                <button type="button" onclick="changeCartQty('${id}', 1)">+</button>
+                <button type="button" onclick="changeCartQty(${idx}, 1)">+</button>
               </div>
             </div>
           </li>`;
@@ -556,7 +683,9 @@
   // Remove do carrinho o que acabou e reduz o que passou do estoque
   function ajustarCarrinho(problemas) {
     problemas.forEach((p) => {
-      const idx = state.cart.findIndex((i) => String(i.id) === String(p.id));
+      const idx = state.cart.findIndex(
+        (i) => String(i.id) === String(p.id) && (i.tamanho || '') === (p.tamanho || '') && sameCor(i.cor, p.cor)
+      );
       if (idx === -1) return;
       if (!p.disponivel || p.disponivel <= 0) {
         state.cart.splice(idx, 1);
@@ -602,7 +731,7 @@
       [
         numero ? `Olá! Fiz o *pedido #${numero}* na *NIMARI*:` : 'Olá! Gostaria de fazer um pedido na *NIMARI*:',
         '',
-        ...itens.map((i) => `• ${i.qty}x ${i.nome} — ${formatBRL(i.subtotal)}`),
+        ...itens.map((i) => `• ${i.qty}x ${i.nome}${i.variacao ? ` (${i.variacao})` : ''} — ${formatBRL(i.subtotal)}`),
         '',
         `*Total:* ${formatBRL(total)}`,
         `*Cliente:* ${nome}`,
@@ -621,7 +750,7 @@
         res = await fetch(`${API_URL}/pedidos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nome, endereco: end, itens: state.cart.map((i) => ({ id: i.id, qty: i.qty })) }),
+          body: JSON.stringify({ nome, endereco: end, itens: state.cart.map((i) => ({ id: i.id, qty: i.qty, tamanho: i.tamanho || '', cor: i.cor || '' })) }),
         });
         data = await res.json().catch(() => ({}));
       } catch (_) {
@@ -654,7 +783,7 @@
       }
 
       // Servidor fora do ar: não perde a venda, envia pelo WhatsApp sem registro
-      const itensLocais = state.cart.map((i) => ({ qty: i.qty, nome: i.nome, subtotal: parsePriceNum(i.preco) * i.qty }));
+      const itensLocais = state.cart.map((i) => ({ qty: i.qty, nome: i.nome, variacao: varLabel(i.tamanho, i.cor), subtotal: parsePriceNum(i.preco) * i.qty }));
       const totalLocal = itensLocais.reduce((acc, i) => acc + i.subtotal, 0);
       abrirWhatsApp(win, `https://wa.me/${phone}?text=${encodeURIComponent(montarTexto('', itensLocais, totalLocal))}`);
       showToast('Pedido enviado pelo WhatsApp (sem registro no sistema).');
@@ -714,7 +843,9 @@
         state.config = { ...state.config, ...savedCfg, wppNumber: sanitizeDigits(savedCfg.wppNumber || DEFAULT_WPP) || DEFAULT_WPP };
       }
       const savedCart = JSON.parse(localStorage.getItem(STORAGE_KEYS.cart) || '[]');
-      if (Array.isArray(savedCart)) state.cart = savedCart;
+      if (Array.isArray(savedCart)) {
+        state.cart = savedCart.map((i) => ({ ...i, tamanho: i.tamanho || '', cor: i.cor || '', key: i.key || cartKey(i.id, i.tamanho, i.cor) }));
+      }
     } catch (_) {}
 
     try {
