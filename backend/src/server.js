@@ -144,7 +144,7 @@ UPDATE produtos SET ativo = TRUE WHERE ativo IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS produtos_sku_uq ON produtos (sku);
 
-CREATE TABLE IF NOT EXISTS pedidos (
+CREATE TABLE IF NOT EXISTS pedidos_loja (
   id SERIAL PRIMARY KEY,
   cliente_nome TEXT NOT NULL,
   cliente_endereco TEXT NOT NULL,
@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS pedidos (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS pedidos_status_idx ON pedidos (status, id DESC);
+CREATE INDEX IF NOT EXISTS pedidos_loja_status_idx ON pedidos_loja (status, id DESC);
 `;
 
 async function ensureSchema() {
@@ -736,7 +736,7 @@ app.post(
       }
 
       const ins = await client.query(
-        'INSERT INTO pedidos (cliente_nome, cliente_endereco, itens, total) VALUES ($1, $2, $3::jsonb, $4) RETURNING *',
+        'INSERT INTO pedidos_loja (cliente_nome, cliente_endereco, itens, total) VALUES ($1, $2, $3::jsonb, $4) RETURNING *',
         [nome, endereco, JSON.stringify(itens), Number(total.toFixed(2))]
       );
       await client.query('COMMIT');
@@ -754,7 +754,7 @@ app.get(
   '/api/pedidos',
   requireAdmin,
   wrap(async (_req, res) => {
-    const { rows } = await pool.query('SELECT * FROM pedidos ORDER BY id DESC LIMIT 300');
+    const { rows } = await pool.query('SELECT * FROM pedidos_loja ORDER BY id DESC LIMIT 300');
     res.json(rows.map(serializePedido));
   })
 );
@@ -772,7 +772,7 @@ app.patch(
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const cur = await client.query('SELECT * FROM pedidos WHERE id = $1 FOR UPDATE', [id]);
+      const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
       if (!cur.rowCount) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Pedido não encontrado.' });
@@ -794,7 +794,7 @@ app.patch(
           );
         }
       }
-      const up = await client.query('UPDATE pedidos SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *', [status, id]);
+      const up = await client.query('UPDATE pedidos_loja SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *', [status, id]);
       await client.query('COMMIT');
       res.json(serializePedido(up.rows[0]));
     } catch (err) {
