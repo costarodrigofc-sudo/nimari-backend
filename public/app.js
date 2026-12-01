@@ -546,29 +546,123 @@
     if ($('cartTotal')) $('cartTotal').textContent = formatBRL(totalPrice);
   }
 
+  let enviandoPedido = false;
+
   window.finalizeOrder = function () {
+    enviarPedido();
+    return false;
+  };
+
+  // Remove do carrinho o que acabou e reduz o que passou do estoque
+  function ajustarCarrinho(problemas) {
+    problemas.forEach((p) => {
+      const idx = state.cart.findIndex((i) => String(i.id) === String(p.id));
+      if (idx === -1) return;
+      if (!p.disponivel || p.disponivel <= 0) {
+        state.cart.splice(idx, 1);
+      } else {
+        state.cart[idx].qty = p.disponivel;
+        state.cart[idx].estoque = p.disponivel;
+      }
+    });
+    saveAllToStorage();
+    renderCart();
+  }
+
+  function abrirWhatsApp(win, url) {
+    if (win && !win.closed) {
+      try { win.opener = null; } catch (_) {}
+      win.location.href = url;
+    } else {
+      window.location.href = url;
+    }
+  }
+
+  async function enviarPedido() {
+    if (enviandoPedido) return;
     const nameInp = document.getElementById('cartCustomerName');
     const addrInp = document.getElementById('cartCustomerAddress');
     const nome = nameInp ? nameInp.value.trim() : '';
     const end = addrInp ? addrInp.value.trim() : '';
 
-    if (!nome) { showToast('Informe seu nome antes de enviar.'); nameInp?.focus(); return false; }
-    if (!end) { showToast('Informe seu endereço para entrega.'); addrInp?.focus(); return false; }
-
-    const lines = state.cart.map((i) => `• ${i.qty}x ${i.nome} — ${formatBRL(parsePriceNum(i.preco) * i.qty)}`);
-    const total = state.cart.reduce((acc, i) => acc + parsePriceNum(i.preco) * (i.qty || 1), 0);
-    const text = [
-      'Olá! Gostaria de fazer um pedido na *NIMARI*:', '',
-      ...lines, '',
-      `*Total:* ${formatBRL(total)}`,
-      `*Cliente:* ${nome}`,
-      `*Endereço:* ${end}`,
-    ].join('\n');
+    if (!state.cart.length) { showToast('Seu carrinho está vazio.'); return; }
+    if (!nome) { showToast('Informe seu nome antes de enviar.'); nameInp?.focus(); return; }
+    if (!end) { showToast('Informe seu endereço para entrega.'); addrInp?.focus(); return; }
 
     const phone = state.config.wppNumber || DEFAULT_WPP;
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-    return false;
-  };
+    const btn = document.getElementById('cartFinalizeBtn');
+    const textoBtn = btn ? btn.textContent : '';
+    enviandoPedido = true;
+    if (btn) { btn.textContent = 'Registrando pedido...'; btn.style.opacity = '.7'; btn.style.pointerEvents = 'none'; }
+
+    // abre a janela já no clique, para o celular não bloquear o pop-up depois da espera
+    const win = window.open('about:blank', '_blank');
+
+    const montarTexto = (numero, itens, total) =>
+      [
+        numero ? `Olá! Fiz o *pedido #${numero}* na *NIMARI*:` : 'Olá! Gostaria de fazer um pedido na *NIMARI*:',
+        '',
+        ...itens.map((i) => `• ${i.qty}x ${i.nome} — ${formatBRL(i.subtotal)}`),
+        '',
+        `*Total:* ${formatBRL(total)}`,
+        `*Cliente:* ${nome}`,
+        `*Endereço:* ${end}`,
+      ].join('\n');
+
+    const fechaCarrinho = () => {
+      document.getElementById('cartDrawer')?.classList.remove('open');
+      document.getElementById('cartOverlay')?.classList.remove('open');
+    };
+
+    try {
+      let res;
+      let data = {};
+      try {
+        res = await fetch(`${API_URL}/pedidos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nome, endereco: end, itens: state.cart.map((i) => ({ id: i.id, qty: i.qty })) }),
+        });
+        data = await res.json().catch(() => ({}));
+      } catch (_) {
+        res = null; // sem conexão com o servidor
+      }
+
+      if (res && res.status === 409 && Array.isArray(data.problemas)) {
+        win?.close();
+        ajustarCarrinho(data.problemas);
+        showToast(`Ajustamos seu carrinho: ${data.detail || 'alguns itens mudaram'}`);
+        loadProducts();
+        return;
+      }
+      if (res && res.status >= 400 && res.status < 500) {
+        win?.close();
+        showToast(data.error || 'Confira os dados do pedido.');
+        return;
+      }
+
+      if (res && res.ok && data.numero) {
+        const url = `https://wa.me/${phone}?text=${encodeURIComponent(montarTexto(data.numero, data.itens, data.total))}`;
+        state.cart = [];
+        saveAllToStorage();
+        renderCart();
+        fechaCarrinho();
+        abrirWhatsApp(win, url);
+        showToast(`Pedido #${data.numero} registrado!`);
+        loadProducts();
+        return;
+      }
+
+      // Servidor fora do ar: não perde a venda, envia pelo WhatsApp sem registro
+      const itensLocais = state.cart.map((i) => ({ qty: i.qty, nome: i.nome, subtotal: parsePriceNum(i.preco) * i.qty }));
+      const totalLocal = itensLocais.reduce((acc, i) => acc + i.subtotal, 0);
+      abrirWhatsApp(win, `https://wa.me/${phone}?text=${encodeURIComponent(montarTexto('', itensLocais, totalLocal))}`);
+      showToast('Pedido enviado pelo WhatsApp (sem registro no sistema).');
+    } finally {
+      enviandoPedido = false;
+      if (btn) { btn.textContent = textoBtn; btn.style.opacity = ''; btn.style.pointerEvents = ''; }
+    }
+  }
 
   /* ── CONFIG, MARCAS, WHATSAPP, SOBRE, FAQ, MENU ── */
   function applyWppLinks() {

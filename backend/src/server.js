@@ -143,6 +143,18 @@ UPDATE produtos p SET sku = p.sku || '-' || p.id
 UPDATE produtos SET ativo = TRUE WHERE ativo IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS produtos_sku_uq ON produtos (sku);
+
+CREATE TABLE IF NOT EXISTS pedidos (
+  id SERIAL PRIMARY KEY,
+  cliente_nome TEXT NOT NULL,
+  cliente_endereco TEXT NOT NULL,
+  itens JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total NUMERIC(10,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'novo',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS pedidos_status_idx ON pedidos (status, id DESC);
 `;
 
 async function ensureSchema() {
@@ -619,6 +631,178 @@ app.delete(
     const r = await pool.query('DELETE FROM produtos WHERE id = $1 RETURNING id', [id]);
     if (r.rowCount === 0) return res.status(404).json({ error: 'Produto não encontrado.' });
     res.json({ ok: true, deletedId: id });
+  })
+);
+
+// ==========================================
+// PEDIDOS (cliente cria; admin acompanha)
+// ==========================================
+const STATUS_PEDIDO = ['novo', 'separado', 'entregue', 'cancelado'];
+
+const pedidoLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 8,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitos pedidos em pouco tempo. Aguarde alguns minutos.' },
+});
+
+const serializePedido = (r) => ({
+  id: r.id,
+  numero: String(r.id).padStart(4, '0'),
+  cliente_nome: r.cliente_nome,
+  cliente_endereco: r.cliente_endereco,
+  itens: Array.isArray(r.itens) ? r.itens : [],
+  total: Number(r.total),
+  status: r.status,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+});
+
+// Cria o pedido: preço e estoque vêm SEMPRE do banco (nunca do navegador) e o estoque baixa na hora
+app.post(
+  '/api/pedidos',
+  pedidoLimiter,
+  wrap(async (req, res) => {
+    const b = req.body || {};
+    const nome = text(b.nome, 80);
+    const endereco = text(b.endereco, 200);
+    if (nome.length < 2) throw new ValidationError('Informe seu nome.');
+    if (endereco.length < 5) throw new ValidationError('Informe seu endereço completo.');
+
+    const brutos = Array.isArray(b.itens) ? b.itens : [];
+    if (!brutos.length) throw new ValidationError('O carrinho está vazio.');
+    if (brutos.length > 30) throw new ValidationError('Itens demais no pedido.');
+
+    const qtds = new Map();
+    for (const it of brutos) {
+      const id = Number(it && it.id);
+      const qty = Number(it && it.qty);
+      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 99) {
+        throw new ValidationError('Item inválido no carrinho.');
+      }
+      qtds.set(id, (qtds.get(id) || 0) + qty);
+    }
+    const ids = [...qtds.keys()].sort((a, c) => a - c); // ordem fixa evita travas entre pedidos simultâneos
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        'SELECT id, sku, nome, preco, estoque, ativo, badge FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+        [ids]
+      );
+      const porId = new Map(rows.map((r) => [r.id, r]));
+
+      const problemas = [];
+      const itens = [];
+      let total = 0;
+
+      for (const id of ids) {
+        const p = porId.get(id);
+        const qty = qtds.get(id);
+        if (!p || !p.ativo) {
+          problemas.push({ id, nome: p ? p.nome : 'Produto', motivo: 'indisponivel', disponivel: 0 });
+          continue;
+        }
+        const disp = p.estoque === null ? null : Number(p.estoque);
+        if (p.badge === 'esgotado' || (disp !== null && disp <= 0)) {
+          problemas.push({ id, nome: p.nome, motivo: 'esgotado', disponivel: 0 });
+          continue;
+        }
+        if (disp !== null && qty > disp) {
+          problemas.push({ id, nome: p.nome, motivo: 'insuficiente', disponivel: disp });
+          continue;
+        }
+        const preco = Number(p.preco);
+        const subtotal = Number((preco * qty).toFixed(2));
+        itens.push({ produto_id: id, sku: p.sku, nome: p.nome, preco, qty, subtotal });
+        total += subtotal;
+        if (disp !== null) {
+          await client.query('UPDATE produtos SET estoque = estoque - $1, updated_at = NOW() WHERE id = $2', [qty, id]);
+        }
+      }
+
+      if (problemas.length) {
+        await client.query('ROLLBACK');
+        const detail = problemas
+          .map((p) =>
+            p.motivo === 'insuficiente'
+              ? `${p.nome}: restam apenas ${p.disponivel}`
+              : `${p.nome}: ${p.motivo === 'esgotado' ? 'esgotado' : 'indisponível'}`
+          )
+          .join(' | ');
+        return res.status(409).json({ error: 'Alguns itens mudaram de disponibilidade.', detail, problemas });
+      }
+
+      const ins = await client.query(
+        'INSERT INTO pedidos (cliente_nome, cliente_endereco, itens, total) VALUES ($1, $2, $3::jsonb, $4) RETURNING *',
+        [nome, endereco, JSON.stringify(itens), Number(total.toFixed(2))]
+      );
+      await client.query('COMMIT');
+      res.status(201).json(serializePedido(ins.rows[0]));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+app.get(
+  '/api/pedidos',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const { rows } = await pool.query('SELECT * FROM pedidos ORDER BY id DESC LIMIT 300');
+    res.json(rows.map(serializePedido));
+  })
+);
+
+// Muda o status. Cancelar devolve o estoque; pedido cancelado não pode ser reaberto.
+app.patch(
+  '/api/pedidos/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const status = text(req.body && req.body.status, 20).toLowerCase();
+    if (!STATUS_PEDIDO.includes(status)) throw new ValidationError('Status inválido.');
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const cur = await client.query('SELECT * FROM pedidos WHERE id = $1 FOR UPDATE', [id]);
+      if (!cur.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Pedido não encontrado.' });
+      }
+      const ped = cur.rows[0];
+      if (ped.status === status) {
+        await client.query('ROLLBACK');
+        return res.json(serializePedido(ped));
+      }
+      if (ped.status === 'cancelado') {
+        throw new ValidationError('Pedido cancelado não pode ser reaberto. Peça à cliente para fazer um novo pedido.');
+      }
+      if (status === 'cancelado') {
+        const itens = Array.isArray(ped.itens) ? ped.itens : [];
+        for (const it of itens) {
+          await client.query(
+            'UPDATE produtos SET estoque = estoque + $1, updated_at = NOW() WHERE id = $2 AND estoque IS NOT NULL',
+            [Number(it.qty) || 0, Number(it.produto_id)]
+          );
+        }
+      }
+      const up = await client.query('UPDATE pedidos SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *', [status, id]);
+      await client.query('COMMIT');
+      res.json(serializePedido(up.rows[0]));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   })
 );
 

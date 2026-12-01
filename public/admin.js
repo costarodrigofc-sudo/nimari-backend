@@ -62,7 +62,7 @@
     $('loginBox').classList.toggle('hidden', logado);
     $('panelBox').classList.toggle('hidden', !logado);
     $('btnSair').classList.toggle('hidden', !logado);
-    if (logado) carregarProdutos();
+    if (logado) { carregarProdutos(); if (window.carregarPedidos) window.carregarPedidos(); }
   }
 
   window.fazerLogin = async function () {
@@ -94,7 +94,7 @@
   /* ── ABAS ── */
   window.trocarAba = function (aba) {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === aba));
-    ['lista', 'form', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['lista', 'form', 'pedidos', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
   };
 
   /* ── LISTA ── */
@@ -381,8 +381,78 @@
     }
   };
 
+  /* ── PEDIDOS ── */
+  let pedidos = [];
+  let ultimoNovos = null;
+  const STATUS_LABEL = { novo: 'Novo', separado: 'Separado', entregue: 'Entregue', cancelado: 'Cancelado' };
+  const fmtData = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  window.abrirPedidos = function () {
+    trocarAba('pedidos');
+    carregarPedidos();
+  };
+
+  window.carregarPedidos = async function (silencioso) {
+    try {
+      const lista = await api('/pedidos');
+      pedidos = Array.isArray(lista) ? lista : [];
+      const novos = pedidos.filter((p) => p.status === 'novo').length;
+      if (silencioso === true && ultimoNovos !== null && novos > ultimoNovos) toast('Novo pedido recebido!');
+      ultimoNovos = novos;
+      renderPedidos();
+    } catch (e) {
+      if (silencioso !== true) $('listaPedidos').innerHTML = `<p class="msg">Erro ao carregar: ${esc(e.message)}</p>`;
+    }
+  };
+
+  window.renderPedidos = function () {
+    const novos = pedidos.filter((p) => p.status === 'novo').length;
+    const badge = $('badgePedidos');
+    badge.textContent = novos;
+    badge.classList.toggle('hidden', !novos);
+
+    const f = $('filtroPedidos').value;
+    const lista = pedidos.filter((p) => {
+      if (f === 'todos') return true;
+      if (f === 'abertos') return p.status === 'novo' || p.status === 'separado';
+      return p.status === f;
+    });
+    if (!lista.length) { $('listaPedidos').innerHTML = '<p class="hint" style="padding:10px 4px;">Nenhum pedido nesta lista.</p>'; return; }
+
+    $('listaPedidos').innerHTML = lista.map((p) => {
+      const itens = (p.itens || []).map((i) => `<li><span>${esc(i.qty)}x ${esc(i.nome)}</span><span>${brl(i.subtotal)}</span></li>`).join('');
+      const acoes = [];
+      if (p.status === 'novo') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'separado')">Marcar como separado</button>`);
+      if (p.status === 'separado') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'entregue')">Marcar como entregue</button>`);
+      if (p.status === 'novo' || p.status === 'separado') acoes.push(`<button type="button" class="btn del sm" onclick="mudarStatus(${p.id}, 'cancelado')">Cancelar pedido</button>`);
+      return `
+        <div class="pedido">
+          <div class="pedido-head">
+            <strong>#${esc(p.numero)} · ${esc(p.cliente_nome)}</strong>
+            <span><span class="st st-${esc(p.status)}">${esc(STATUS_LABEL[p.status] || p.status)}</span></span>
+          </div>
+          <div class="hint">${esc(fmtData(p.created_at))}</div>
+          <ul>${itens}<li><strong>Total</strong><strong>${brl(p.total)}</strong></li></ul>
+          <div class="end">Entrega: ${esc(p.cliente_endereco)}</div>
+          <div class="acts">${acoes.join('')}</div>
+        </div>`;
+    }).join('');
+  };
+
+  window.mudarStatus = async function (id, status) {
+    const p = pedidos.find((x) => x.id === id);
+    if (status === 'cancelado' && !confirm(`Cancelar o pedido #${p ? p.numero : id}?\n\nO estoque dos itens será devolvido e o pedido não poderá ser reaberto.`)) return;
+    try {
+      await api(`/pedidos/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      toast(status === 'cancelado' ? 'Pedido cancelado e estoque devolvido.' : `Pedido marcado como ${STATUS_LABEL[status].toLowerCase()}.`);
+      await carregarPedidos();
+      carregarProdutos();
+    } catch (e) { toast(e.message, true); }
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
     preencherSelects();
     atualizarTela();
+    setInterval(() => { if (getToken()) carregarPedidos(true); }, 60000);
   });
 })();

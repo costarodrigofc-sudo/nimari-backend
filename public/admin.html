@@ -59,6 +59,15 @@
     .msg.ok { color: #9fe0bb; }
     table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .84rem; }
     th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; }
+    .pedido { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #181416; }
+    .pedido-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
+    .pedido-head strong { font-size: 1rem; }
+    .pedido ul { list-style: none; margin: 10px 0; font-size: .9rem; }
+    .pedido li { padding: 3px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; }
+    .pedido .end { font-size: .85rem; color: var(--mut); margin-bottom: 10px; }
+    .pedido .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .st { display: inline-block; font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 11px; border-radius: 999px; }
+    .st-novo { background: #b8862b; } .st-separado { background: #2f6fa3; } .st-entregue { background: var(--ok); } .st-cancelado { background: #555; }
     .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(90px); background: #000; border-left: 3px solid var(--acc2); padding: 11px 22px; border-radius: 999px; font-size: .86rem; opacity: 0; transition: transform .35s, opacity .3s; z-index: 50; pointer-events: none; }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .toast.err { border-left-color: #e05a5a; }
@@ -93,6 +102,7 @@
   <div id="panelBox" class="hidden">
     <div class="tabs">
       <button type="button" class="tab active" data-tab="lista" onclick="trocarAba('lista')">Produtos</button>
+      <button type="button" class="tab" data-tab="pedidos" onclick="abrirPedidos()">Pedidos <span class="pill on hidden" id="badgePedidos">0</span></button>
       <button type="button" class="tab" data-tab="form" id="tabForm" onclick="novoProduto()">Novo produto</button>
       <button type="button" class="tab" data-tab="lote" onclick="trocarAba('lote')">Importar planilha</button>
     </div>
@@ -149,6 +159,22 @@
       <div id="formMsg" class="msg"></div>
     </div>
 
+    <!-- PEDIDOS -->
+    <div id="aba-pedidos" class="card hidden">
+      <div class="toolbar">
+        <select id="filtroPedidos" onchange="renderPedidos()">
+          <option value="abertos">Em aberto (novos e separados)</option>
+          <option value="novo">Novos</option>
+          <option value="separado">Separados</option>
+          <option value="entregue">Entregues</option>
+          <option value="cancelado">Cancelados</option>
+          <option value="todos">Todos</option>
+        </select>
+        <button type="button" class="btn sec" onclick="carregarPedidos()">Atualizar</button>
+      </div>
+      <div id="listaPedidos"></div>
+    </div>
+
     <!-- LOTE -->
     <div id="aba-lote" class="card hidden">
       <h3 style="margin-bottom:8px;">Importar produtos por planilha (.xlsx / .csv)</h3>
@@ -169,6 +195,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=3"></script>
+<script src="admin.js?v=4"></script>
 </body>
 </html>
