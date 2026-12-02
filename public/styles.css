@@ -635,4 +635,31 @@ footer { background: #1A1A1A; padding: 4rem 2rem 2rem; }
 .var-hint.warn { color: #B85C5C; font-weight: 600; }
 
 .cart-item-var { font-size: .72rem; color: var(--ink-lt); }
+/* ══════════════════════════════════════════════
+   NIMARI — Patch de variações (tamanho e cor)
+   Colar no FINAL do public/styles.css
+   ══════════════════════════════════════════════ */
+
+.var-group { margin-bottom: 1rem; }
+.var-label {
+  display: block; font-size: .68rem; font-weight: 600; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-lt); margin-bottom: .5rem;
+}
+.var-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.var-chip {
+  min-width: 46px; padding: .55rem .95rem; border: 1.5px solid var(--rose-dark);
+  background: var(--white); color: var(--ink); border-radius: 999px;
+  font-size: .78rem; font-weight: 500; cursor: pointer;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.var-chip:hover:not(:disabled) { border-color: var(--rose-deep); background: var(--rose); }
+.var-chip.sel { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.var-chip:disabled { opacity: .4; text-decoration: line-through; cursor: not-allowed; }
+.var-hint { font-size: .76rem; color: var(--ink-lt); min-height: 1.1rem; margin-bottom: .9rem; }
+.var-hint.warn { color: #B85C5C; font-weight: 600; }
+
+.cart-item-var { font-size: .72rem; color: var(--ink-lt); }
+
+/* aviso de privacidade no carrinho */
+.cart-lgpd { font-size: .68rem; color: var(--ink-lt); margin: -.4rem 0 .9rem; line-height: 1.4; }
 
