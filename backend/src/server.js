@@ -156,6 +156,23 @@ CREATE TABLE IF NOT EXISTS pedidos_loja (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS pedidos_loja_status_idx ON pedidos_loja (status, id DESC);
+
+CREATE TABLE IF NOT EXISTS clientes_loja (
+  id SERIAL PRIMARY KEY,
+  nome TEXT NOT NULL,
+  whatsapp TEXT NOT NULL DEFAULT '',
+  endereco TEXT NOT NULL DEFAULT '',
+  cidade TEXT NOT NULL DEFAULT '',
+  observacoes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clientes_loja_whatsapp_uq ON clientes_loja (whatsapp) WHERE whatsapp <> '';
+
+ALTER TABLE pedidos_loja
+  ADD COLUMN IF NOT EXISTS cliente_id INTEGER,
+  ADD COLUMN IF NOT EXISTS cliente_whatsapp TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS pedidos_loja_cliente_idx ON pedidos_loja (cliente_id);
 `;
 
 async function ensureSchema() {
@@ -288,7 +305,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem', 'moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -596,7 +613,12 @@ app.post(
     const errors = [];
     list.forEach((item, i) => {
       try {
-        prepared.push(validateProduct(readFields(item), { skuFallback: deterministicSku }));
+        const campos = readFields(item);
+        const p = validateProduct(campos, { skuFallback: deterministicSku });
+        p.skuInformado = Boolean(text(campos.sku, 64));
+        // só altera ativo/inativo de produto existente se a planilha trouxe a coluna preenchida
+        p.ativoInformado = Boolean(item) && item.ativo !== undefined && item.ativo !== null && item.ativo !== '';
+        prepared.push(p);
       } catch (e) {
         errors.push(`Linha ${i + 2}: ${e.message}`);
       }
@@ -615,6 +637,14 @@ app.post(
       const out = [];
       let criados = 0;
       for (const p of prepared) {
+        // sem código na planilha: reaproveita o produto existente de mesmo nome e categoria (evita duplicar)
+        if (!p.skuInformado) {
+          const ex = await client.query(
+            'SELECT sku FROM produtos WHERE lower(nome) = lower($1) AND categoria = $2 ORDER BY id LIMIT 1',
+            [p.nome, p.categoria]
+          );
+          if (ex.rowCount) p.sku = ex.rows[0].sku;
+        }
         const r = await client.query(
           `${INSERT_SQL}
            ON CONFLICT (sku) DO UPDATE SET
@@ -628,11 +658,15 @@ app.post(
              badge = CASE WHEN EXCLUDED.badge <> 'none' THEN EXCLUDED.badge ELSE produtos.badge END,
              imagem = CASE WHEN EXCLUDED.imagem <> '' THEN EXCLUDED.imagem ELSE produtos.imagem END,
              imagens = CASE WHEN jsonb_array_length(EXCLUDED.imagens) > 0 THEN EXCLUDED.imagens ELSE produtos.imagens END,
-             estoque = CASE WHEN jsonb_array_length(produtos.variacoes) > 0 THEN produtos.estoque ELSE COALESCE(EXCLUDED.estoque, produtos.estoque) END,
-             ativo = EXCLUDED.ativo,
+             variacoes = CASE WHEN jsonb_array_length(EXCLUDED.variacoes) > 0 THEN EXCLUDED.variacoes ELSE produtos.variacoes END,
+             estoque = CASE
+               WHEN jsonb_array_length(EXCLUDED.variacoes) > 0 THEN EXCLUDED.estoque
+               WHEN jsonb_array_length(produtos.variacoes) > 0 THEN produtos.estoque
+               ELSE COALESCE(EXCLUDED.estoque, produtos.estoque) END,
+             ativo = CASE WHEN $17::boolean THEN EXCLUDED.ativo ELSE produtos.ativo END,
              updated_at = NOW()
            RETURNING *, (xmax = 0) AS inserted`,
-          insertValues(p)
+          [...insertValues(p), p.ativoInformado]
         );
         const { inserted, ...row } = r.rows[0];
         if (inserted) criados += 1;
@@ -713,6 +747,8 @@ const serializePedido = (r) => ({
   numero: String(r.id).padStart(4, '0'),
   cliente_nome: r.cliente_nome,
   cliente_endereco: r.cliente_endereco,
+  cliente_id: r.cliente_id || null,
+  cliente_whatsapp: r.cliente_whatsapp || '',
   itens: Array.isArray(r.itens) ? r.itens : [],
   total: Number(r.total),
   status: r.status,
@@ -736,6 +772,7 @@ app.post(
     const endereco = text(b.endereco, 200);
     if (nome.length < 2) throw new ValidationError('Informe seu nome.');
     if (endereco.length < 5) throw new ValidationError('Informe seu endereço completo.');
+    const whatsapp = normalizeWhatsapp(b.whatsapp, true);
 
     const brutos = Array.isArray(b.itens) ? b.itens : [];
     if (!brutos.length) throw new ValidationError('O carrinho está vazio.');
@@ -842,9 +879,19 @@ app.post(
         );
       }
 
+      // cria a cliente (ou reaproveita pelo WhatsApp) na mesma transação do pedido
+      const cli = await client.query(
+        `INSERT INTO clientes_loja (nome, whatsapp, endereco) VALUES ($1, $2, $3)
+         ON CONFLICT (whatsapp) WHERE whatsapp <> '' DO UPDATE SET
+           endereco = CASE WHEN clientes_loja.endereco = '' THEN EXCLUDED.endereco ELSE clientes_loja.endereco END,
+           updated_at = NOW()
+         RETURNING id`,
+        [nome, whatsapp, endereco]
+      );
       const ins = await client.query(
-        'INSERT INTO pedidos_loja (cliente_nome, cliente_endereco, itens, total) VALUES ($1, $2, $3::jsonb, $4) RETURNING *',
-        [nome, endereco, JSON.stringify(itens), Number(total.toFixed(2))]
+        `INSERT INTO pedidos_loja (cliente_nome, cliente_endereco, itens, total, cliente_id, cliente_whatsapp)
+         VALUES ($1, $2, $3::jsonb, $4, $5, $6) RETURNING *`,
+        [nome, endereco, JSON.stringify(itens), Number(total.toFixed(2)), cli.rows[0].id, whatsapp]
       );
       await client.query('COMMIT');
       res.status(201).json(serializePedido(ins.rows[0]));
@@ -939,6 +986,142 @@ app.patch(
     } finally {
       client.release();
     }
+  })
+);
+
+// ==========================================
+// CLIENTES (criadas pelos pedidos do site ou cadastradas pelo admin)
+// ==========================================
+function normalizeWhatsapp(v, obrigatorio) {
+  let d = String(v ?? '').replace(/\D+/g, '');
+  if (!d) {
+    if (obrigatorio) throw new ValidationError('Informe seu WhatsApp com DDD.');
+    return '';
+  }
+  if (d.length === 10 || d.length === 11) d = `55${d}`;
+  if (d.length < 12 || d.length > 15) {
+    throw new ValidationError('WhatsApp inválido. Use o DDD e o número (ex.: 98 98563-1126).');
+  }
+  return d;
+}
+
+const serializeCliente = (r) => ({
+  id: r.id,
+  nome: r.nome,
+  whatsapp: r.whatsapp,
+  endereco: r.endereco,
+  cidade: r.cidade,
+  observacoes: r.observacoes,
+  created_at: r.created_at,
+  updated_at: r.updated_at,
+  pedidos: Number(r.pedidos || 0),
+  total_gasto: Number(r.total_gasto || 0),
+  ultimo_pedido: r.ultimo_pedido || null,
+});
+
+const CLIENTE_SELECT = `
+  SELECT c.*, COALESCE(s.qtd, 0)::int AS pedidos, COALESCE(s.total, 0) AS total_gasto, s.ultimo AS ultimo_pedido
+  FROM clientes_loja c
+  LEFT JOIN (
+    SELECT cliente_id,
+           COUNT(*) FILTER (WHERE status <> 'cancelado') AS qtd,
+           SUM(total) FILTER (WHERE status <> 'cancelado') AS total,
+           MAX(created_at) AS ultimo
+    FROM pedidos_loja WHERE cliente_id IS NOT NULL GROUP BY cliente_id
+  ) s ON s.cliente_id = c.id`;
+
+function validateCliente(b) {
+  const nome = text(b.nome, 80);
+  if (nome.length < 2) throw new ValidationError('Informe o nome da cliente.');
+  return {
+    nome,
+    whatsapp: normalizeWhatsapp(b.whatsapp, false),
+    endereco: text(b.endereco, 200),
+    cidade: text(b.cidade, 80),
+    observacoes: text(b.observacoes, 500),
+  };
+}
+
+const idParam = (req) => {
+  const id = Number(req.params.id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+app.get(
+  '/api/clientes',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const { rows } = await pool.query(`${CLIENTE_SELECT} ORDER BY lower(c.nome) ASC LIMIT 1000`);
+    res.json(rows.map(serializeCliente));
+  })
+);
+
+app.get(
+  '/api/clientes/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = idParam(req);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const { rows } = await pool.query(`${CLIENTE_SELECT} WHERE c.id = $1`, [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Cliente não encontrada.' });
+    const ped = await pool.query('SELECT * FROM pedidos_loja WHERE cliente_id = $1 ORDER BY id DESC LIMIT 100', [id]);
+    res.json({ ...serializeCliente(rows[0]), historico: ped.rows.map(serializePedido) });
+  })
+);
+
+app.post(
+  '/api/clientes',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const c = validateCliente(req.body || {});
+    try {
+      const { rows } = await pool.query(
+        'INSERT INTO clientes_loja (nome, whatsapp, endereco, cidade, observacoes) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+        [c.nome, c.whatsapp, c.endereco, c.cidade, c.observacoes]
+      );
+      res.status(201).json(serializeCliente(rows[0]));
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'Já existe uma cliente com esse WhatsApp.' });
+      throw err;
+    }
+  })
+);
+
+app.put(
+  '/api/clientes/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = idParam(req);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const c = validateCliente(req.body || {});
+    try {
+      const { rows } = await pool.query(
+        `UPDATE clientes_loja SET nome = $1, whatsapp = $2, endereco = $3, cidade = $4, observacoes = $5, updated_at = NOW()
+         WHERE id = $6 RETURNING *`,
+        [c.nome, c.whatsapp, c.endereco, c.cidade, c.observacoes, id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Cliente não encontrada.' });
+      res.json(serializeCliente(rows[0]));
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'Já existe outra cliente com esse WhatsApp.' });
+      throw err;
+    }
+  })
+);
+
+app.delete(
+  '/api/clientes/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = idParam(req);
+    if (!id) return res.status(400).json({ error: 'ID inválido.' });
+    const tem = await pool.query('SELECT 1 FROM pedidos_loja WHERE cliente_id = $1 LIMIT 1', [id]);
+    if (tem.rowCount) {
+      return res.status(409).json({ error: 'Esta cliente tem pedidos e não pode ser excluída. Edite os dados dela se precisar.' });
+    }
+    const r = await pool.query('DELETE FROM clientes_loja WHERE id = $1 RETURNING id', [id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Cliente não encontrada.' });
+    res.json({ ok: true, deletedId: id });
   })
 );
 

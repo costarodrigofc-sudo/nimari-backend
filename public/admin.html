@@ -72,6 +72,7 @@
     .chk { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 6px 0; text-transform: none; letter-spacing: 0; font-size: .9rem; color: var(--txt); font-weight: 400; }
     .var-row { display: grid; grid-template-columns: 130px 1fr 110px auto; gap: 8px; margin-bottom: 8px; align-items: center; }
     @media (max-width: 560px) { .var-row { grid-template-columns: 1fr 1fr; } }
+    .hist { font-size: .86rem; padding: 6px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(90px); background: #000; border-left: 3px solid var(--acc2); padding: 11px 22px; border-radius: 999px; font-size: .86rem; opacity: 0; transition: transform .35s, opacity .3s; z-index: 50; pointer-events: none; }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .toast.err { border-left-color: #e05a5a; }
@@ -107,6 +108,7 @@
     <div class="tabs">
       <button type="button" class="tab active" data-tab="lista" onclick="trocarAba('lista')">Produtos</button>
       <button type="button" class="tab" data-tab="pedidos" onclick="abrirPedidos()">Pedidos <span class="pill on hidden" id="badgePedidos">0</span></button>
+      <button type="button" class="tab" data-tab="clientes" onclick="abrirClientes()">Clientes</button>
       <button type="button" class="tab" data-tab="form" id="tabForm" onclick="novoProduto()">Novo produto</button>
       <button type="button" class="tab" data-tab="lote" onclick="trocarAba('lote')">Importar planilha</button>
     </div>
@@ -197,16 +199,48 @@
       <div id="listaPedidos"></div>
     </div>
 
+    <!-- CLIENTES -->
+    <div id="aba-clientes" class="card hidden">
+      <div class="toolbar">
+        <input id="buscaClientes" placeholder="Buscar por nome, WhatsApp ou cidade..." oninput="renderClientes()">
+        <button type="button" class="btn" onclick="novoCliente()">+ Nova cliente</button>
+        <button type="button" class="btn sec" onclick="carregarClientes()">Atualizar</button>
+      </div>
+      <div id="contagemClientes" class="hint" style="margin-bottom:8px;"></div>
+      <div id="listaClientes"></div>
+
+      <div id="formCliente" class="hidden" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line);">
+        <h3 id="clienteTitulo" style="margin-bottom:14px;">Nova cliente</h3>
+        <div class="grid">
+          <div><label for="c-nome">Nome *</label><input id="c-nome" maxlength="80"></div>
+          <div><label for="c-wpp">WhatsApp</label><input id="c-wpp" placeholder="(98) 90000-0000" inputmode="tel"></div>
+          <div><label for="c-cidade">Cidade</label><input id="c-cidade" maxlength="80"></div>
+          <div class="full"><label for="c-end">Endereço</label><input id="c-end" maxlength="200"></div>
+          <div class="full"><label for="c-obs">Observações</label><textarea id="c-obs" maxlength="500"></textarea></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
+          <button type="button" class="btn" onclick="salvarCliente()">Salvar cliente</button>
+          <a id="c-chamar" class="btn sec hidden" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+          <button type="button" class="btn del hidden" id="c-excluir" onclick="excluirCliente()">Excluir</button>
+          <button type="button" class="btn sec" onclick="fecharCliente()">Fechar</button>
+        </div>
+        <div id="clienteMsg" class="msg"></div>
+        <div id="clienteHistorico"></div>
+      </div>
+    </div>
+
     <!-- LOTE -->
     <div id="aba-lote" class="card hidden">
       <h3 style="margin-bottom:8px;">Importar produtos por planilha (.xlsx / .csv)</h3>
       <p style="color:var(--mut);font-size:.88rem;margin-bottom:12px;">
-        Colunas: <code>nome</code> (obrigatória), <code>preco</code>, <code>categoria</code>, <code>subcategoria</code>, <code>descricao</code>, <code>imagem</code>, <code>preco_antigo</code>, <code>selo</code>, <code>estoque</code>, <code>codigo</code>.<br>
-        Reimportar a mesma planilha <strong>atualiza</strong> os produtos existentes (mesmo código ou mesmo nome+categoria), sem duplicar.
+        <strong>Dica:</strong> clique em <strong>Baixar produtos</strong>, edite a planilha (preços, estoque, descrições...) e importe de volta.<br>
+        Colunas: <code>codigo</code>, <code>nome</code> (obrigatória), <code>preco</code>, <code>preco_antigo</code>, <code>categoria</code>, <code>subcategoria</code>, <code>marca</code>, <code>descricao</code>, <code>imagem</code> (várias separadas por ;), <code>selo</code>, <code>estoque</code>, <code>variacoes</code> e <code>ativo</code> (Sim/Não).<br>
+        Variações: <code>Tamanho/Cor/Estoque</code> separados por ; &mdash; ex.: <code>M/Preto/2; G/Preto/1; Único//5</code>.<br>
+        O <strong>código</strong> identifica o produto: mantendo o código, a importação <strong>atualiza</strong> sem duplicar.
       </p>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
         <input id="loteFile" type="file" accept=".xlsx,.xls,.csv" style="max-width:340px;" onchange="lerArquivoLote(this.files[0])">
-        <button type="button" class="btn sec" onclick="baixarModelo()">Baixar modelo</button>
+        <button type="button" class="btn sec" onclick="baixarProdutos()">Baixar produtos</button>
       </div>
       <div id="lotePreview" style="margin-top:14px;overflow-x:auto;"></div>
       <button type="button" id="btnLote" class="btn hidden" style="margin-top:12px;" onclick="enviarLote()">Importar para o banco</button>
@@ -217,6 +251,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=5"></script>
+<script src="admin.js?v=6"></script>
 </body>
 </html>

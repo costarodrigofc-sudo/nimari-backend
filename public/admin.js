@@ -94,7 +94,7 @@
   /* ── ABAS ── */
   window.trocarAba = function (aba) {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === aba));
-    ['lista', 'form', 'pedidos', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['lista', 'form', 'pedidos', 'clientes', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
   };
 
   /* ── LISTA ── */
@@ -318,15 +318,52 @@
   };
 
   /* ── IMPORTAÇÃO EM LOTE ── */
-  window.baixarModelo = function () {
+  const fmtVariacoesCelula = (vs) =>
+    (Array.isArray(vs) ? vs : []).map((v) => `${v.tamanho || ''}/${v.cor || ''}/${v.estoque ?? ''}`).join('; ');
+
+  function parseVariacoesCelula(txt) {
+    return String(txt || '')
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((parte) => {
+        const [tamanho = '', cor = '', estoque = ''] = parte.split('/').map((x) => x.trim());
+        return { tamanho, cor, estoque };
+      });
+  }
+
+  window.baixarProdutos = function () {
     if (!window.XLSX) return toast('Biblioteca de planilha não carregou.', true);
-    const ws = XLSX.utils.json_to_sheet([
-      { codigo: '', nome: 'Sabonete Líquido', preco: '39,90', preco_antigo: '49,90', categoria: 'cosmeticos', subcategoria: 'pele', descricao: 'Hidratação diária', imagem: '', selo: 'novo', estoque: 10 },
-      { codigo: '', nome: 'Conjunto Renda', preco: '89,90', preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', descricao: 'Conforto e elegância', imagem: '', selo: '', estoque: '' },
-    ]);
+    const linhas = produtos.length
+      ? produtos.map((p) => {
+          const temVar = Array.isArray(p.variacoes) && p.variacoes.length > 0;
+          const imgs = Array.isArray(p.imagens) && p.imagens.length ? p.imagens : p.imagem ? [p.imagem] : [];
+          return {
+            codigo: p.sku,
+            nome: p.nome,
+            preco: Number(p.preco),
+            preco_antigo: p.preco_antigo ?? '',
+            categoria: p.categoria,
+            subcategoria: p.subcategoria || '',
+            marca: p.marca || '',
+            descricao: p.descricao || '',
+            imagem: imgs.join('; '),
+            selo: p.badge && p.badge !== 'none' ? p.badge : '',
+            estoque: temVar ? '' : p.estoque ?? '',
+            variacoes: fmtVariacoesCelula(p.variacoes),
+            ativo: p.ativo === false ? 'Não' : 'Sim',
+          };
+        })
+      : [
+          { codigo: '', nome: 'Sabonete Líquido', preco: 39.9, preco_antigo: 49.9, categoria: 'cosmeticos', subcategoria: 'pele', marca: '', descricao: 'Hidratação diária', imagem: '', selo: 'novo', estoque: 10, variacoes: '', ativo: 'Sim' },
+          { codigo: '', nome: 'Baby Doll Carol', preco: 75, preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', marca: '', descricao: 'Conforto e elegância', imagem: '', selo: '', estoque: '', variacoes: 'M/Preto/2; G/Preto/1', ativo: 'Sim' },
+        ];
+    const ws = XLSX.utils.json_to_sheet(linhas);
+    ws['!cols'] = [14, 34, 10, 12, 12, 16, 14, 40, 40, 10, 9, 36, 7].map((wch) => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Produtos');
-    XLSX.writeFile(wb, 'modelo_produtos_nimari.xlsx');
+    XLSX.writeFile(wb, `produtos_nimari_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast(produtos.length ? `${produtos.length} produto(s) exportado(s).` : 'Modelo baixado (ainda não há produtos).');
   };
 
   window.lerArquivoLote = function (file) {
@@ -337,19 +374,31 @@
       try {
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
         const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const ativoDaLinha = (v) => {
+          const t = String(v ?? '').trim().toLowerCase();
+          if (!t) return undefined; // coluna ausente/vazia: não mexe no status do produto
+          return !['nao', 'não', 'n', '0', 'false', 'inativo'].includes(t);
+        };
         loteItens = rows
-          .map((r) => ({
-            sku: String(r.codigo || r.sku || '').trim(),
-            nome: String(r.nome || r.name || '').trim(),
-            preco: r.preco !== '' ? r.preco : r.price ?? 0,
-            preco_antigo: r.preco_antigo ?? r.priceOld ?? '',
-            categoria: String(r.categoria || 'cosmeticos').trim(),
-            subcategoria: String(r.subcategoria || '').trim(),
-            descricao: String(r.descricao || '').trim(),
-            imagem: String(r.imagem || '').trim(),
-            badge: String(r.selo || r.badge || 'none').trim().toLowerCase() || 'none',
-            estoque: r.estoque ?? '',
-          }))
+          .map((r) => {
+            const imgs = String(r.imagem || '').split(';').map((x) => x.trim()).filter(Boolean);
+            return {
+              sku: String(r.codigo || r.sku || '').trim(),
+              nome: String(r.nome || r.name || '').trim(),
+              preco: r.preco !== '' ? r.preco : r.price ?? 0,
+              preco_antigo: r.preco_antigo ?? r.priceOld ?? '',
+              categoria: String(r.categoria || 'cosmeticos').trim(),
+              subcategoria: String(r.subcategoria || '').trim(),
+              marca: String(r.marca || '').trim(),
+              descricao: String(r.descricao || '').trim(),
+              imagem: imgs[0] || '',
+              imagens: imgs,
+              badge: String(r.selo || r.badge || 'none').trim().toLowerCase() || 'none',
+              estoque: r.estoque ?? '',
+              variacoes: parseVariacoesCelula(r.variacoes),
+              ativo: ativoDaLinha(r.ativo),
+            };
+          })
           .filter((x) => x.nome);
       } catch {
         loteItens = [];
@@ -464,6 +513,128 @@
     toast(`${novos} variação(ões) criada(s). Preencha o estoque de cada uma.`);
   };
 
+  /* ── CLIENTES ── */
+  let clientes = [];
+  let clienteId = null;
+
+  const fmtWpp = (d) => {
+    const n = String(d || '');
+    if (n.startsWith('55') && (n.length === 12 || n.length === 13)) {
+      const rest = n.slice(4);
+      const corpo = rest.length === 9 ? `${rest.slice(0, 5)}-${rest.slice(5)}` : `${rest.slice(0, 4)}-${rest.slice(4)}`;
+      return `(${n.slice(2, 4)}) ${corpo}`;
+    }
+    return n;
+  };
+
+  window.abrirClientes = function () {
+    trocarAba('clientes');
+    carregarClientes();
+  };
+
+  window.carregarClientes = async function () {
+    try {
+      const lista = await api('/clientes');
+      clientes = Array.isArray(lista) ? lista : [];
+      renderClientes();
+    } catch (e) {
+      $('listaClientes').innerHTML = `<p class="msg">Erro ao carregar: ${esc(e.message)}</p>`;
+    }
+  };
+
+  window.renderClientes = function () {
+    const q = $('buscaClientes').value.trim().toLowerCase();
+    const qd = q.replace(/\D/g, '');
+    const lista = clientes.filter(
+      (c) => !q || c.nome.toLowerCase().includes(q) || (c.cidade || '').toLowerCase().includes(q) || (qd && c.whatsapp.includes(qd))
+    );
+    $('contagemClientes').textContent = `${lista.length} de ${clientes.length} cliente(s)`;
+    if (!lista.length) { $('listaClientes').innerHTML = '<p class="hint" style="padding:10px 4px;">Nenhuma cliente encontrada.</p>'; return; }
+    $('listaClientes').innerHTML = lista.map((c) => `
+      <div class="row">
+        <div class="info">
+          <strong>${esc(c.nome)}</strong>
+          <span>${esc(fmtWpp(c.whatsapp) || 'sem WhatsApp')}${c.cidade ? ' · ' + esc(c.cidade) : ''} · ${c.pedidos} pedido(s) · ${brl(c.total_gasto)}</span>
+        </div>
+        <div class="acts"><button type="button" class="btn sec sm" onclick="abrirCliente(${c.id})">Abrir</button></div>
+      </div>`).join('');
+  };
+
+  function mostrarFormCliente(c) {
+    clienteId = c ? c.id : null;
+    $('c-nome').value = c ? c.nome : '';
+    $('c-wpp').value = c ? fmtWpp(c.whatsapp) : '';
+    $('c-cidade').value = c ? c.cidade : '';
+    $('c-end').value = c ? c.endereco : '';
+    $('c-obs').value = c ? c.observacoes : '';
+    $('clienteTitulo').textContent = c ? `Cliente: ${c.nome}` : 'Nova cliente';
+    $('c-excluir').classList.toggle('hidden', !c);
+    const chamar = $('c-chamar');
+    chamar.classList.toggle('hidden', !(c && c.whatsapp));
+    if (c && c.whatsapp) chamar.href = `https://wa.me/${c.whatsapp}`;
+    $('clienteMsg').textContent = '';
+    $('clienteHistorico').innerHTML = '';
+    $('formCliente').classList.remove('hidden');
+  }
+
+  window.novoCliente = function () {
+    mostrarFormCliente(null);
+    $('formCliente').scrollIntoView({ behavior: 'smooth' });
+  };
+
+  window.fecharCliente = function () {
+    clienteId = null;
+    $('formCliente').classList.add('hidden');
+  };
+
+  window.abrirCliente = async function (id) {
+    try {
+      const c = await api(`/clientes/${id}`);
+      mostrarFormCliente(c);
+      const h = c.historico || [];
+      $('clienteHistorico').innerHTML = h.length
+        ? `<h4 style="margin:16px 0 6px;">Histórico de pedidos</h4>` + h.map((p) => `
+            <div class="hist">
+              <span>#${esc(p.numero)} · ${esc(fmtData(p.created_at))} · <span class="st st-${esc(p.status)}">${esc(STATUS_LABEL[p.status] || p.status)}</span></span>
+              <strong>${brl(p.total)}</strong>
+            </div>`).join('')
+        : '<p class="hint" style="margin-top:14px;">Sem pedidos ainda.</p>';
+      $('formCliente').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { toast(e.message, true); }
+  };
+
+  window.salvarCliente = async function () {
+    const msg = $('clienteMsg');
+    msg.className = 'msg';
+    const body = {
+      nome: $('c-nome').value.trim(),
+      whatsapp: $('c-wpp').value.trim(),
+      cidade: $('c-cidade').value.trim(),
+      endereco: $('c-end').value.trim(),
+      observacoes: $('c-obs').value.trim(),
+    };
+    if (!body.nome) { msg.textContent = 'Informe o nome da cliente.'; return; }
+    try {
+      if (clienteId) await api(`/clientes/${clienteId}`, { method: 'PUT', body: JSON.stringify(body) });
+      else await api('/clientes', { method: 'POST', body: JSON.stringify(body) });
+      toast('Cliente salva!');
+      fecharCliente();
+      await carregarClientes();
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
+
+  window.excluirCliente = async function () {
+    if (!clienteId) return;
+    const c = clientes.find((x) => x.id === clienteId);
+    if (!confirm(`Excluir a cliente "${c ? c.nome : '#' + clienteId}"?`)) return;
+    try {
+      await api(`/clientes/${clienteId}`, { method: 'DELETE' });
+      toast('Cliente excluída.');
+      fecharCliente();
+      await carregarClientes();
+    } catch (e) { $('clienteMsg').textContent = `Erro: ${e.message}`; }
+  };
+
   /* ── PEDIDOS ── */
   let pedidos = [];
   let ultimoNovos = null;
@@ -503,7 +674,7 @@
     if (!lista.length) { $('listaPedidos').innerHTML = '<p class="hint" style="padding:10px 4px;">Nenhum pedido nesta lista.</p>'; return; }
 
     $('listaPedidos').innerHTML = lista.map((p) => {
-      const itens = (p.itens || []).map((i) => `<li><span>${esc(i.qty)}x ${esc(i.nome)}</span><span>${brl(i.subtotal)}</span></li>`).join('');
+      const itens = (p.itens || []).map((i) => `<li><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''}</span><span>${brl(i.subtotal)}</span></li>`).join('');
       const acoes = [];
       if (p.status === 'novo') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'separado')">Marcar como separado</button>`);
       if (p.status === 'separado') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'entregue')">Marcar como entregue</button>`);
@@ -514,7 +685,7 @@
             <strong>#${esc(p.numero)} · ${esc(p.cliente_nome)}</strong>
             <span><span class="st st-${esc(p.status)}">${esc(STATUS_LABEL[p.status] || p.status)}</span></span>
           </div>
-          <div class="hint">${esc(fmtData(p.created_at))}</div>
+          <div class="hint">${esc(fmtData(p.created_at))}${p.cliente_whatsapp ? ' · <a href="https://wa.me/' + esc(p.cliente_whatsapp) + '" target="_blank" rel="noopener" style="color:#9fe0bb">' + esc(fmtWpp(p.cliente_whatsapp)) + '</a>' : ''}</div>
           <ul>${itens}<li><strong>Total</strong><strong>${brl(p.total)}</strong></li></ul>
           <div class="end">Entrega: ${esc(p.cliente_endereco)}</div>
           <div class="acts">${acoes.join('')}</div>

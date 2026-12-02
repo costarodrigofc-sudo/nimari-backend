@@ -673,6 +673,40 @@
     if ($('cartTotal')) $('cartTotal').textContent = formatBRL(totalPrice);
   }
 
+  const CLIENTE_KEY = 'nimari_cliente_v1';
+
+  // Campo de WhatsApp no carrinho (inserido por aqui, sem precisar mexer no index.html)
+  function ensureWhatsappField() {
+    if (document.getElementById('cartCustomerWpp')) return;
+    const addrWrap = document.getElementById('cartCustomerAddress')?.closest('.cart-name-wrap');
+    if (!addrWrap) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'cart-name-wrap';
+    wrap.innerHTML =
+      '<label class="cart-name-label" for="cartCustomerWpp">Seu WhatsApp *</label>' +
+      '<input class="cart-name-input" id="cartCustomerWpp" type="tel" inputmode="numeric" placeholder="(98) 90000-0000" maxlength="20" autocomplete="tel">';
+    addrWrap.before(wrap);
+    const nota = document.createElement('p');
+    nota.className = 'cart-lgpd';
+    nota.textContent = 'Usamos seus dados apenas para entregar e acompanhar o seu pedido.';
+    addrWrap.after(nota);
+  }
+
+  function prefillCliente() {
+    try {
+      const c = JSON.parse(localStorage.getItem(CLIENTE_KEY) || 'null');
+      if (!c) return;
+      const set = (id, v) => { const el = document.getElementById(id); if (el && !el.value && v) el.value = v; };
+      set('cartCustomerName', c.nome);
+      set('cartCustomerWpp', c.whatsapp);
+      set('cartCustomerAddress', c.endereco);
+    } catch (_) {}
+  }
+
+  function saveCliente(nome, whatsapp, endereco) {
+    try { localStorage.setItem(CLIENTE_KEY, JSON.stringify({ nome, whatsapp, endereco })); } catch (_) {}
+  }
+
   let enviandoPedido = false;
 
   window.finalizeOrder = function () {
@@ -713,9 +747,12 @@
     const addrInp = document.getElementById('cartCustomerAddress');
     const nome = nameInp ? nameInp.value.trim() : '';
     const end = addrInp ? addrInp.value.trim() : '';
+    const wppInp = document.getElementById('cartCustomerWpp');
+    const wppDigits = sanitizeDigits(wppInp ? wppInp.value : '');
 
     if (!state.cart.length) { showToast('Seu carrinho está vazio.'); return; }
     if (!nome) { showToast('Informe seu nome antes de enviar.'); nameInp?.focus(); return; }
+    if (wppDigits.length < 10 || wppDigits.length > 13) { showToast('Informe seu WhatsApp com DDD.'); wppInp?.focus(); return; }
     if (!end) { showToast('Informe seu endereço para entrega.'); addrInp?.focus(); return; }
 
     const phone = state.config.wppNumber || DEFAULT_WPP;
@@ -750,7 +787,7 @@
         res = await fetch(`${API_URL}/pedidos`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ nome, endereco: end, itens: state.cart.map((i) => ({ id: i.id, qty: i.qty, tamanho: i.tamanho || '', cor: i.cor || '' })) }),
+          body: JSON.stringify({ nome, whatsapp: wppDigits, endereco: end, itens: state.cart.map((i) => ({ id: i.id, qty: i.qty, tamanho: i.tamanho || '', cor: i.cor || '' })) }),
         });
         data = await res.json().catch(() => ({}));
       } catch (_) {
@@ -772,6 +809,7 @@
 
       if (res && res.ok && data.numero) {
         const url = `https://wa.me/${phone}?text=${encodeURIComponent(montarTexto(data.numero, data.itens, data.total))}`;
+        saveCliente(nome, wppInp ? wppInp.value.trim() : '', end);
         state.cart = [];
         saveAllToStorage();
         renderCart();
@@ -876,6 +914,8 @@
     const ham = document.getElementById('hamburger');
     const mob = document.getElementById('mobileMenu');
     if (ham && mob) ham.addEventListener('click', () => mob.classList.toggle('open'));
+    ensureWhatsappField();
+    prefillCliente();
     loadSavedConfig().then(loadProducts);
   });
 })();
