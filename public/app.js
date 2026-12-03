@@ -284,7 +284,7 @@
         const low = !p.esgotado && p.estoque !== null && p.estoque <= LOW_STOCK;
 
         return `
-          <article class="product-card ${p.esgotado ? 'is-soldout' : ''}" onclick="location.href='${escapeAttr(produtoHref(p))}'">
+          <article class="product-card ${p.esgotado ? 'is-soldout' : ''}" onclick="if(!event.target.closest('a,button'))location.href='${escapeAttr(produtoHref(p))}'">
             <div class="product-img-wrap">
               ${bk ? `<span class="product-badge badge-${bk}">${BADGES[bk]}</span>` : ''}
               <img class="product-img" src="${escapeAttr(p.imagem || FALLBACK_IMG)}" alt="${escapeAttr(p.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
