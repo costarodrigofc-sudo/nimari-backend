@@ -19,6 +19,7 @@
     "express-rate-limit": "^8.0.0",
     "helmet": "^8.0.0",
     "multer": "^2.0.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.13.0",
     "sharp": "^0.35.0"
   }
