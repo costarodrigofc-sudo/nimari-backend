@@ -62,7 +62,7 @@
     $('loginBox').classList.toggle('hidden', logado);
     $('panelBox').classList.toggle('hidden', !logado);
     $('btnSair').classList.toggle('hidden', !logado);
-    if (logado) { carregarProdutos(); if (window.carregarPedidos) window.carregarPedidos(); }
+    if (logado) { carregarProdutos(); if (window.carregarVendas) window.carregarVendas(true); }
   }
 
   window.fazerLogin = async function () {
@@ -94,7 +94,7 @@
   /* ── ABAS ── */
   window.trocarAba = function (aba) {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === aba));
-    ['lista', 'form', 'pedidos', 'clientes', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['lista', 'form', 'vendas', 'clientes', 'config', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
   };
 
   /* ── LISTA ── */
@@ -635,78 +635,524 @@
     } catch (e) { $('clienteMsg').textContent = `Erro: ${e.message}`; }
   };
 
-  /* ── PEDIDOS ── */
-  let pedidos = [];
-  let ultimoNovos = null;
-  const STATUS_LABEL = { novo: 'Novo', separado: 'Separado', entregue: 'Entregue', cancelado: 'Cancelado' };
+  /* ── VENDAS ── */
+  const STATUS_LABEL = { novo: 'Nova', separado: 'Separada', entregue: 'Entregue', cancelado: 'Cancelada' };
+  const SITUACAO_LABEL = { pendente: 'Pendente', parcial: 'Parcial', paga: 'Paga', cancelada: 'Cancelada' };
+  const ORIGEM_LABEL = { site: 'Site', whatsapp: 'WhatsApp', instagram: 'Instagram', presencial: 'Presencial', outro: 'Outro' };
+  const MEIOS = ['Pix', 'Mercado Pago', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Transferência', 'Outro'];
   const fmtData = (iso) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const fmtDia = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '');
+  const hojeISO = () => new Date().toLocaleDateString('en-CA');
+  const parseMoney = (v) => {
+    const raw = String(v ?? '').trim();
+    if (!raw) return 0;
+    if (/^\d{1,3}(\.\d{3})*,\d{1,2}$/.test(raw)) return Number(raw.replace(/\./g, '').replace(',', '.'));
+    const n = Number(raw.replace(/,/g, '.').replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+  const opts = (lista, sel) => lista.map((m) => `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${esc(m)}</option>`).join('');
 
-  window.abrirPedidos = function () {
-    trocarAba('pedidos');
-    carregarPedidos();
+  let vendas = [];
+  let ultimasNovas = null;
+  let vendaAtual = null;
+
+  function mostrarVendasPainel(qual) {
+    $('vendasLista').classList.toggle('hidden', qual !== 'lista');
+    $('vendaDetalhe').classList.toggle('hidden', qual !== 'detalhe');
+    $('vendaForm').classList.toggle('hidden', qual !== 'form');
+  }
+
+  window.abrirVendas = async function () {
+    trocarAba('vendas');
+    mostrarVendasPainel('lista');
+    await carregarVendas();
   };
 
-  window.carregarPedidos = async function (silencioso) {
+  window.carregarVendas = async function (silencioso) {
     try {
-      const lista = await api('/pedidos');
-      pedidos = Array.isArray(lista) ? lista : [];
-      const novos = pedidos.filter((p) => p.status === 'novo').length;
-      if (silencioso === true && ultimoNovos !== null && novos > ultimoNovos) toast('Novo pedido recebido!');
-      ultimoNovos = novos;
-      renderPedidos();
+      const d = await api('/vendas');
+      vendas = Array.isArray(d.vendas) ? d.vendas : [];
+      const rs = d.resumo || {};
+      const novas = Number(rs.novas || 0);
+      if (silencioso === true && ultimasNovas !== null && novas > ultimasNovas) toast('Nova venda recebida pelo site!');
+      ultimasNovas = novas;
+      const badge = $('badgeVendas');
+      badge.textContent = novas;
+      badge.classList.toggle('hidden', !novas);
+
+      $('vendasResumo').innerHTML = `
+        <div class="kpi"><small>Vendas no mês</small><strong>${brl(rs.vendas_mes_total)}</strong><span>${rs.vendas_mes_qtd || 0} venda(s)</span></div>
+        <div class="kpi"><small>Recebido no mês</small><strong>${brl(rs.recebido_mes)}</strong><span>pagamentos confirmados</span></div>
+        <div class="kpi ${rs.vencidas_qtd ? 'alerta' : ''}"><small>A receber</small><strong>${brl(rs.a_receber)}</strong><span>${rs.vencidas_qtd ? `${rs.vencidas_qtd} vencida(s): ${brl(rs.vencidas_valor)}` : 'nada vencido'}</span></div>
+        <div class="kpi"><small>Aguardando separação</small><strong>${novas}</strong><span>vendas novas</span></div>`;
+      renderVendas();
     } catch (e) {
-      if (silencioso !== true) $('listaPedidos').innerHTML = `<p class="msg">Erro ao carregar: ${esc(e.message)}</p>`;
+      if (silencioso !== true) $('listaVendas').innerHTML = `<p class="msg">Erro ao carregar: ${esc(e.message)}</p>`;
     }
   };
 
-  window.renderPedidos = function () {
-    const novos = pedidos.filter((p) => p.status === 'novo').length;
-    const badge = $('badgePedidos');
-    badge.textContent = novos;
-    badge.classList.toggle('hidden', !novos);
-
-    const f = $('filtroPedidos').value;
-    const lista = pedidos.filter((p) => {
-      if (f === 'todos') return true;
-      if (f === 'abertos') return p.status === 'novo' || p.status === 'separado';
-      return p.status === f;
+  window.renderVendas = function () {
+    const q = $('buscaVendas').value.trim().toLowerCase();
+    const qd = q.replace(/\D/g, '');
+    const fs = $('filtroStatusVenda').value;
+    const fp = $('filtroSituacao').value;
+    const lista = vendas.filter((v) => {
+      if (fs === 'abertos' && !(v.status === 'novo' || v.status === 'separado')) return false;
+      if (fs && fs !== 'abertos' && v.status !== fs) return false;
+      if (fp === 'vencida' ? !v.vencida : fp && v.situacao !== fp) return false;
+      if (!q) return true;
+      return v.numero.includes(q.replace('#', '')) || v.cliente_nome.toLowerCase().includes(q) || (qd && String(v.cliente_whatsapp || '').includes(qd));
     });
-    if (!lista.length) { $('listaPedidos').innerHTML = '<p class="hint" style="padding:10px 4px;">Nenhum pedido nesta lista.</p>'; return; }
-
-    $('listaPedidos').innerHTML = lista.map((p) => {
-      const itens = (p.itens || []).map((i) => `<li><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''}</span><span>${brl(i.subtotal)}</span></li>`).join('');
-      const acoes = [];
-      if (p.status === 'novo') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'separado')">Marcar como separado</button>`);
-      if (p.status === 'separado') acoes.push(`<button type="button" class="btn sm" onclick="mudarStatus(${p.id}, 'entregue')">Marcar como entregue</button>`);
-      if (p.status === 'novo' || p.status === 'separado') acoes.push(`<button type="button" class="btn del sm" onclick="mudarStatus(${p.id}, 'cancelado')">Cancelar pedido</button>`);
-      return `
-        <div class="pedido">
-          <div class="pedido-head">
-            <strong>#${esc(p.numero)} · ${esc(p.cliente_nome)}</strong>
-            <span><span class="st st-${esc(p.status)}">${esc(STATUS_LABEL[p.status] || p.status)}</span></span>
-          </div>
-          <div class="hint">${esc(fmtData(p.created_at))}${p.cliente_whatsapp ? ' · <a href="https://wa.me/' + esc(p.cliente_whatsapp) + '" target="_blank" rel="noopener" style="color:#9fe0bb">' + esc(fmtWpp(p.cliente_whatsapp)) + '</a>' : ''}</div>
-          <ul>${itens}<li><strong>Total</strong><strong>${brl(p.total)}</strong></li></ul>
-          <div class="end">Entrega: ${esc(p.cliente_endereco)}</div>
-          <div class="acts">${acoes.join('')}</div>
-        </div>`;
-    }).join('');
+    $('vendasContagem').textContent = `${lista.length} de ${vendas.length} venda(s)`;
+    $('listaVendas').innerHTML = lista.length
+      ? lista.map((v) => {
+          const un = (v.itens || []).reduce((a, i) => a + Number(i.qty || 0), 0);
+          return `
+          <div class="venda" onclick="abrirVenda(${v.id})">
+            <div class="l"><strong>#${esc(v.numero)} · ${esc(v.cliente_nome)}</strong>
+              <span>${esc(fmtDia(v.data_venda))} · ${esc(ORIGEM_LABEL[v.origem] || v.origem)} · ${un} item(ns)</span></div>
+            <div class="r"><strong>${brl(v.total)}</strong>
+              <span><span class="st st-${esc(v.status)}">${esc(STATUS_LABEL[v.status] || v.status)}</span><span class="sit sit-${esc(v.situacao)}">${esc(SITUACAO_LABEL[v.situacao] || v.situacao)}</span>${v.vencida ? '<span class="sit sit-vencida">Vencida</span>' : ''}</span>
+              ${v.saldo > 0 && v.status !== 'cancelado' ? `<span>Saldo ${brl(v.saldo)}${v.vencimento ? ' · vence ' + esc(fmtDia(v.vencimento)) : ''}</span>` : ''}</div>
+          </div>`;
+        }).join('')
+      : '<p class="hint" style="padding:10px 4px;">Nenhuma venda nesta lista.</p>';
   };
 
-  window.mudarStatus = async function (id, status) {
-    const p = pedidos.find((x) => x.id === id);
-    if (status === 'cancelado' && !confirm(`Cancelar o pedido #${p ? p.numero : id}?\n\nO estoque dos itens será devolvido e o pedido não poderá ser reaberto.`)) return;
+  /* ---- detalhe da venda ---- */
+  window.abrirVenda = async function (id) {
+    try {
+      vendaAtual = await api(`/vendas/${id}`);
+      renderDetalhe();
+      mostrarVendasPainel('detalhe');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { toast(e.message, true); }
+  };
+
+  function renderDetalhe() {
+    const v = vendaAtual;
+    const aberta = v.status !== 'cancelado';
+    const itens = (v.itens || []).map((i) => `
+      <div class="hist"><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''} · ${brl(i.preco)}</span><strong>${brl(i.subtotal)}</strong></div>`).join('');
+    const pags = (v.pagamentos || []).map((p) => `
+      <div class="hist ${p.estornado ? 'estornado' : ''}">
+        <span>${esc(fmtDia(p.data))} · ${esc(p.meio)}${p.observacao ? ' · ' + esc(p.observacao) : ''}${p.estornado ? ' (estornado)' : ''}</span>
+        <span><strong>${brl(p.valor)}</strong>${!p.estornado ? ` <button type="button" class="btn del sm" onclick="estornarPagamento(${v.id}, ${p.id})">Estornar</button>` : ''}</span>
+      </div>`).join('');
+    const wpp = v.cliente_whatsapp
+      ? ` · <a href="https://wa.me/${esc(v.cliente_whatsapp)}" target="_blank" rel="noopener" style="color:#9fe0bb">${esc(fmtWpp(v.cliente_whatsapp))}</a>` : '';
+
+    const statusBtns = [];
+    if (v.status === 'novo') statusBtns.push(`<button type="button" class="btn sm" onclick="mudarStatusVenda(${v.id}, 'separado')">Marcar como separada</button>`);
+    if (v.status === 'novo' || v.status === 'separado') statusBtns.push(`<button type="button" class="btn sm" onclick="mudarStatusVenda(${v.id}, 'entregue')">Marcar como entregue</button>`);
+    if (aberta) statusBtns.push(`<button type="button" class="btn del sm" onclick="mudarStatusVenda(${v.id}, 'cancelado')">Cancelar venda</button>`);
+
+    $('vendaDetalhe').innerHTML = `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h3>Venda #${esc(v.numero)}
+            <span class="st st-${esc(v.status)}">${esc(STATUS_LABEL[v.status] || v.status)}</span><span class="sit sit-${esc(v.situacao)}">${esc(SITUACAO_LABEL[v.situacao] || v.situacao)}</span>${v.vencida ? '<span class="sit sit-vencida">Vencida</span>' : ''}</h3>
+          <button type="button" class="btn sec sm" onclick="abrirVendas()">&larr; Voltar</button>
+        </div>
+        <p class="hint">${esc(v.cliente_nome)}${wpp}<br>${esc(v.cliente_endereco || 'Sem endereço')}<br>${esc(fmtDia(v.data_venda))} · ${esc(ORIGEM_LABEL[v.origem] || v.origem)}${v.observacoes ? '<br>Obs.: ' + esc(v.observacoes) : ''}</p>
+        <div style="margin:10px 0;">${itens}</div>
+        <div class="totais">
+          <div><span>Subtotal</span><span>${brl(v.subtotal)}</span></div>
+          ${v.desconto > 0 ? `<div><span>Desconto</span><span>- ${brl(v.desconto)}</span></div>` : ''}
+          ${v.taxa_entrega > 0 ? `<div><span>Taxa de entrega</span><span>${brl(v.taxa_entrega)}</span></div>` : ''}
+          <div class="t"><span>Total</span><span>${brl(v.total)}</span></div>
+          <div><span>Pago</span><span>${brl(v.pago)}</span></div>
+          <div class="s"><span>Saldo restante</span><span>${brl(v.saldo)}</span></div>
+          ${v.vencimento ? `<div><span>Vencimento do saldo</span><span>${esc(fmtDia(v.vencimento))}</span></div>` : ''}
+        </div>
+        <div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
+          <button type="button" class="btn sm" onclick="baixarRecibo(${v.id})">Baixar recibo (PDF)</button>
+          <button type="button" class="btn sm" onclick="enviarRecibo(${v.id})">Enviar recibo pelo WhatsApp</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Pagamentos</h3>
+        ${pags || '<p class="hint">Nenhum pagamento registrado.</p>'}
+        ${aberta && v.saldo > 0 ? `
+          <div class="grid" style="margin-top:14px;">
+            <div><label for="pg-valor">Valor (R$)</label><input id="pg-valor" inputmode="decimal" value="${esc(String(v.saldo).replace('.', ','))}"></div>
+            <div><label for="pg-meio">Meio</label><select id="pg-meio">${opts(MEIOS, 'Pix')}</select></div>
+            <div><label for="pg-data">Data</label><input id="pg-data" type="date" value="${hojeISO()}"></div>
+            <div><label for="pg-obs">Observação</label><input id="pg-obs" maxlength="200"></div>
+          </div>
+          <button type="button" class="btn" style="margin-top:12px;" onclick="registrarPagamento(${v.id})">Registrar pagamento</button>
+          <div id="pg-msg" class="msg"></div>` : ''}
+        <p class="hint" style="margin-top:10px;">Pagamento não se edita nem se apaga: se algo foi lançado errado, use Estornar e registre o correto.</p>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px;">Andamento e dados</h3>
+        <div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">${statusBtns.join('') || '<span class="hint">Venda cancelada.</span>'}</div>
+        <div class="grid">
+          <div><label for="vd-data">Data da venda</label><input id="vd-data" type="date" value="${esc(String(v.data_venda || '').slice(0, 10))}"></div>
+          <div><label for="vd-origem">Origem</label><select id="vd-origem">${Object.entries(ORIGEM_LABEL).map(([k, l]) => `<option value="${k}" ${k === v.origem ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label for="vd-venc">Vencimento do saldo</label><input id="vd-venc" type="date" value="${esc(String(v.vencimento || '').slice(0, 10))}"></div>
+          <div class="full"><label for="vd-obs">Observações</label><textarea id="vd-obs" maxlength="1000" style="min-height:60px;">${esc(v.observacoes)}</textarea></div>
+        </div>
+        <button type="button" class="btn sec" style="margin-top:12px;" onclick="salvarDadosVenda(${v.id})">Salvar dados</button>
+        <div id="vd-msg" class="msg"></div>
+      </div>`;
+  }
+
+  window.registrarPagamento = async function (id) {
+    const msg = $('pg-msg');
+    msg.className = 'msg';
+    const valor = parseMoney($('pg-valor').value);
+    if (!(valor > 0)) { msg.textContent = 'Informe o valor do pagamento.'; return; }
+    try {
+      vendaAtual = await api(`/vendas/${id}/pagamentos`, {
+        method: 'POST',
+        body: JSON.stringify({ valor, meio: $('pg-meio').value, data: $('pg-data').value, observacao: $('pg-obs').value.trim() }),
+      });
+      toast(vendaAtual.saldo > 0 ? 'Pagamento registrado.' : 'Pagamento registrado. Venda quitada!');
+      renderDetalhe();
+      carregarVendas(true);
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
+
+  window.estornarPagamento = async function (id, pid) {
+    if (!confirm('Estornar este pagamento?\n\nEle continua aparecendo no histórico, riscado, e o saldo da venda volta a subir.')) return;
+    try {
+      vendaAtual = await api(`/vendas/${id}/pagamentos/${pid}/estornar`, { method: 'POST' });
+      toast('Pagamento estornado.');
+      renderDetalhe();
+      carregarVendas(true);
+    } catch (e) { toast(e.message, true); }
+  };
+
+  window.mudarStatusVenda = async function (id, status) {
+    const v = vendaAtual;
+    if (status === 'cancelado') {
+      if ((v.pago || 0) > 0) { toast('Esta venda tem pagamentos. Estorne os pagamentos antes de cancelar.', true); return; }
+      if (!confirm(`Cancelar a venda #${v.numero}?\n\nO estoque dos itens será devolvido e a venda não poderá ser reaberta.`)) return;
+    }
     try {
       await api(`/pedidos/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
-      toast(status === 'cancelado' ? 'Pedido cancelado e estoque devolvido.' : `Pedido marcado como ${STATUS_LABEL[status].toLowerCase()}.`);
-      await carregarPedidos();
+      toast(status === 'cancelado' ? 'Venda cancelada e estoque devolvido.' : `Venda marcada como ${STATUS_LABEL[status].toLowerCase()}.`);
+      await abrirVenda(id);
+      carregarVendas(true);
       carregarProdutos();
     } catch (e) { toast(e.message, true); }
+  };
+
+  window.salvarDadosVenda = async function (id) {
+    const msg = $('vd-msg');
+    msg.className = 'msg';
+    try {
+      vendaAtual = await api(`/vendas/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ data_venda: $('vd-data').value, origem: $('vd-origem').value, vencimento: $('vd-venc').value, observacoes: $('vd-obs').value.trim() }),
+      });
+      toast('Dados da venda salvos.');
+      renderDetalhe();
+      carregarVendas(true);
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
+
+  /* ---- recibo em PDF ---- */
+  async function obterRecibo(id) {
+    const res = await fetch(`${API}/vendas/${id}/recibo.pdf`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.error || 'Não foi possível gerar o recibo.');
+    }
+    return { blob: await res.blob(), nome: res.headers.get('X-Filename') || `pedido_${id}.pdf` };
+  }
+
+  function baixarBlob(blob, nome) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  window.baixarRecibo = async function (id) {
+    try {
+      const { blob, nome } = await obterRecibo(id);
+      baixarBlob(blob, nome);
+      toast('Recibo gerado.');
+    } catch (e) { toast(e.message, true); }
+  };
+
+  window.enviarRecibo = async function (id) {
+    try {
+      const { blob, nome } = await obterRecibo(id);
+      const file = new File([blob], nome, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: nome });
+          return;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;
+        }
+      }
+      // Computador: baixa o PDF e abre a conversa da cliente para você anexar
+      baixarBlob(blob, nome);
+      const v = vendaAtual && vendaAtual.id === id ? vendaAtual : null;
+      if (v && v.cliente_whatsapp) {
+        const txt = encodeURIComponent(`Olá, ${v.cliente_nome}! Segue o recibo do seu pedido #${v.numero}.`);
+        window.open(`https://wa.me/${v.cliente_whatsapp}?text=${txt}`, '_blank', 'noopener');
+      }
+      toast('Recibo baixado. Anexe o PDF na conversa do WhatsApp.');
+    } catch (e) { toast(e.message, true); }
+  };
+
+  /* ---- nova venda ---- */
+  let vfCliente = null;
+  let vfItens = [];
+  let vfCand = [];
+
+  window.novaVenda = async function () {
+    vfCliente = null;
+    vfItens = [];
+    vfCand = [];
+    ['vf-cliBusca', 'vf-cn-nome', 'vf-cn-wpp', 'vf-cn-cidade', 'vf-cn-end', 'vf-prodBusca', 'vf-desc', 'vf-taxa', 'vf-entrada', 'vf-venc', 'vf-obs'].forEach((id) => { $(id).value = ''; });
+    $('vf-desc-tipo').value = 'r';
+    $('vf-origem').value = 'whatsapp';
+    $('vf-data').value = hojeISO();
+    $('vf-meio').innerHTML = opts(MEIOS, 'Pix');
+    $('vf-cliSel').classList.add('hidden');
+    $('vf-cliBox').classList.remove('hidden');
+    $('vf-cliNova').classList.add('hidden');
+    $('vf-cliResultados').innerHTML = '';
+    $('vf-prodResultados').innerHTML = '';
+    $('vf-msg').textContent = '';
+    vfRenderItens();
+    mostrarVendasPainel('form');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!produtos.length) await carregarProdutos();
+    if (!clientes.length) await carregarClientes();
+  };
+
+  window.vfBuscarCliente = function () {
+    const q = $('vf-cliBusca').value.trim().toLowerCase();
+    const qd = q.replace(/\D/g, '');
+    if (!q) { $('vf-cliResultados').innerHTML = ''; return; }
+    const achados = clientes.filter((c) => c.nome.toLowerCase().includes(q) || (qd && String(c.whatsapp || '').includes(qd))).slice(0, 6);
+    $('vf-cliResultados').innerHTML = achados.length
+      ? achados.map((c) => `<button type="button" onclick="vfEscolherCliente(${c.id})">${esc(c.nome)} <small>${esc(fmtWpp(c.whatsapp) || 'sem WhatsApp')}${c.cidade ? ' · ' + esc(c.cidade) : ''}</small></button>`).join('')
+      : '<p class="hint">Nenhuma cliente encontrada. Use "Cadastrar nova cliente".</p>';
+  };
+
+  window.vfEscolherCliente = function (id) {
+    const c = clientes.find((x) => x.id === id);
+    if (!c) return;
+    vfCliente = c;
+    $('vf-cliSel').innerHTML = `<span><strong>${esc(c.nome)}</strong> <small>${esc(fmtWpp(c.whatsapp) || 'sem WhatsApp')}${c.cidade ? ' · ' + esc(c.cidade) : ''}</small></span><button type="button" class="btn sec sm" onclick="vfTrocarCliente()">Trocar</button>`;
+    $('vf-cliSel').classList.remove('hidden');
+    $('vf-cliBox').classList.add('hidden');
+    $('vf-cliNova').classList.add('hidden');
+  };
+
+  window.vfTrocarCliente = function () {
+    vfCliente = null;
+    $('vf-cliSel').classList.add('hidden');
+    $('vf-cliBox').classList.remove('hidden');
+  };
+
+  window.vfNovaCliente = function () {
+    vfCliente = null;
+    $('vf-cliSel').classList.add('hidden');
+    $('vf-cliNova').classList.remove('hidden');
+    $('vf-cn-nome').focus();
+  };
+
+  window.vfBuscarProduto = function () {
+    const q = $('vf-prodBusca').value.trim().toLowerCase();
+    vfCand = [];
+    if (!q) { $('vf-prodResultados').innerHTML = ''; return; }
+    const achados = produtos.filter((p) => String(p.nome).toLowerCase().includes(q) || String(p.sku).toLowerCase().includes(q)).slice(0, 8);
+    $('vf-prodResultados').innerHTML = achados.length
+      ? achados.map((p) => {
+          const tag = `${esc(p.nome)}${p.ativo === false ? ' <small>(inativo)</small>' : ''} <small>${brl(p.preco)}</small>`;
+          if (!(p.variacoes || []).length) {
+            vfCand.push({ p, v: null });
+            const est = p.estoque === null || p.estoque === undefined ? 'sem controle' : `estoque ${p.estoque}`;
+            return `<button type="button" onclick="vfAdd(${vfCand.length - 1})">${tag} <small>· ${est}</small></button>`;
+          }
+          return `<div class="hint" style="margin-top:6px;">${tag}</div>` + p.variacoes.map((v) => {
+            vfCand.push({ p, v });
+            const lab = [v.tamanho, v.cor].filter(Boolean).join(', ');
+            const est = v.estoque === null || v.estoque === undefined ? 'sem controle' : `estoque ${v.estoque}`;
+            return `<button type="button" onclick="vfAdd(${vfCand.length - 1})">&nbsp;&nbsp;${esc(lab)} <small>· ${est}</small></button>`;
+          }).join('');
+        }).join('')
+      : '<p class="hint">Nenhum produto encontrado.</p>';
+  };
+
+  window.vfAdd = function (i) {
+    const c = vfCand[i];
+    if (!c) return;
+    const { p, v } = c;
+    const tam = v ? v.tamanho || '' : '';
+    const cor = v ? v.cor || '' : '';
+    const igual = vfItens.find((x) => x.id === p.id && x.tamanho === tam && x.cor === cor);
+    if (igual) igual.qty += 1;
+    else vfItens.push({ id: p.id, nome: p.nome, tamanho: tam, cor, qty: 1, preco: String(Number(p.preco)).replace('.', ','), tabela: Number(p.preco) });
+    $('vf-prodBusca').value = '';
+    $('vf-prodResultados').innerHTML = '';
+    vfRenderItens();
+  };
+
+  function vfRenderItens() {
+    $('vf-itens').innerHTML = vfItens.length
+      ? vfItens.map((it, i) => {
+          const lab = [it.tamanho, it.cor].filter(Boolean).join(', ');
+          return `
+          <div class="hist" style="align-items:center;margin-top:8px;">
+            <span style="flex:1;min-width:160px;"><strong>${esc(it.nome)}</strong>${lab ? ' <small>(' + esc(lab) + ')</small>' : ''}<br><small id="vf-tab-${i}"></small></span>
+            <span style="display:flex;gap:6px;align-items:center;">
+              <input type="number" min="1" max="99" value="${it.qty}" style="width:64px;" oninput="vfQty(${i}, this.value)">
+              <input value="${esc(it.preco)}" inputmode="decimal" style="width:96px;" oninput="vfPreco(${i}, this.value)">
+              <strong id="vf-sub-${i}" style="min-width:84px;text-align:right;"></strong>
+              <button type="button" class="btn del sm" onclick="vfRemover(${i})">&#10005;</button>
+            </span>
+          </div>`;
+        }).join('')
+      : '<p class="hint" style="margin-top:8px;">Nenhum item. Busque um produto acima.</p>';
+    vfTotais();
+  }
+
+  window.vfQty = function (i, v) { vfItens[i].qty = Math.min(99, Math.max(1, parseInt(v, 10) || 1)); vfTotais(); };
+  window.vfPreco = function (i, v) { vfItens[i].preco = v; vfTotais(); };
+  window.vfRemover = function (i) { vfItens.splice(i, 1); vfRenderItens(); };
+
+  window.vfTotais = function () {
+    let subtotal = 0;
+    vfItens.forEach((it, i) => {
+      const p = parseMoney(it.preco);
+      const sub = r2(p * it.qty);
+      subtotal += sub;
+      const el = $(`vf-sub-${i}`);
+      if (el) el.textContent = brl(sub);
+      const tb = $(`vf-tab-${i}`);
+      if (tb) tb.textContent = Math.abs(p - it.tabela) > 0.004 ? `preço de tabela ${brl(it.tabela)}` : '';
+    });
+    subtotal = r2(subtotal);
+    const d = parseMoney($('vf-desc').value);
+    const desconto = Math.min(subtotal, r2($('vf-desc-tipo').value === 'p' ? (subtotal * Math.min(d, 100)) / 100 : d));
+    const taxa = parseMoney($('vf-taxa').value);
+    const total = r2(subtotal - desconto + taxa);
+    const entrada = parseMoney($('vf-entrada').value);
+    const saldo = r2(total - entrada);
+    $('vf-totais').innerHTML = `
+      <div><span>Subtotal</span><span>${brl(subtotal)}</span></div>
+      ${desconto > 0 ? `<div><span>Desconto</span><span>- ${brl(desconto)}</span></div>` : ''}
+      ${taxa > 0 ? `<div><span>Taxa de entrega</span><span>${brl(taxa)}</span></div>` : ''}
+      <div class="t"><span>Total</span><span>${brl(total)}</span></div>
+      ${entrada > 0 ? `<div><span>Pago agora</span><span>${brl(entrada)}</span></div>` : ''}
+      <div class="s"><span>${saldo < 0 ? 'Entrada maior que o total' : 'Saldo restante'}</span><span>${brl(Math.max(saldo, 0))}</span></div>`;
+    return { subtotal, desconto, taxa, total, entrada, saldo };
+  };
+
+  window.vfSalvar = async function () {
+    const msg = $('vf-msg');
+    msg.className = 'msg';
+    msg.textContent = '';
+    const t = vfTotais();
+    let cliente = {};
+    if (vfCliente) cliente = { cliente_id: vfCliente.id };
+    else if (!$('vf-cliNova').classList.contains('hidden') && $('vf-cn-nome').value.trim()) {
+      cliente = { cliente: { nome: $('vf-cn-nome').value.trim(), whatsapp: $('vf-cn-wpp').value.trim(), cidade: $('vf-cn-cidade').value.trim(), endereco: $('vf-cn-end').value.trim() } };
+    } else { msg.textContent = 'Escolha a cliente ou cadastre uma nova.'; return; }
+    if (!vfItens.length) { msg.textContent = 'Adicione pelo menos um item.'; return; }
+    if (t.saldo < 0) { msg.textContent = 'A entrada não pode ser maior que o total.'; return; }
+
+    const body = {
+      ...cliente,
+      itens: vfItens.map((it) => ({ id: it.id, qty: it.qty, tamanho: it.tamanho, cor: it.cor, preco: it.preco })),
+      desconto: t.desconto,
+      taxa_entrega: t.taxa,
+      origem: $('vf-origem').value,
+      data_venda: $('vf-data').value,
+      vencimento: $('vf-venc').value,
+      observacoes: $('vf-obs').value.trim(),
+      pagamentos: t.entrada > 0 ? [{ valor: t.entrada, meio: $('vf-meio').value, data: $('vf-data').value }] : [],
+    };
+    const btn = $('vf-salvar');
+    btn.disabled = true;
+    try {
+      const v = await api('/vendas', { method: 'POST', body: JSON.stringify(body) });
+      toast(`Venda #${v.numero} registrada!`);
+      carregarProdutos();
+      carregarClientes();
+      carregarVendas(true);
+      vendaAtual = v;
+      renderDetalhe();
+      mostrarVendasPainel('detalhe');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; } finally { btn.disabled = false; }
+  };
+
+  /* ── CONFIGURAÇÕES DA LOJA ── */
+  const CFG_CAMPOS = ['nome_loja', 'subtitulo', 'documento', 'telefone', 'endereco_loja', 'pix_chave', 'pix_titular', 'mp_link', 'rodape'];
+  let cfgLogo = '';
+
+  function cfgPreview() {
+    const img = $('cfg-logo-prev');
+    img.style.display = cfgLogo ? 'block' : 'none';
+    if (cfgLogo) img.src = cfgLogo;
+  }
+
+  window.abrirConfig = async function () {
+    trocarAba('config');
+    $('cfgMsg').textContent = '';
+    try {
+      const c = await api('/configuracoes');
+      CFG_CAMPOS.forEach((k) => { $(`cfg-${k}`).value = c[k] || ''; });
+      cfgLogo = c.logo_url || '';
+      cfgPreview();
+    } catch (e) { $('cfgMsg').textContent = `Erro ao carregar: ${e.message}`; }
+  };
+
+  window.salvarConfig = async function () {
+    const msg = $('cfgMsg');
+    msg.className = 'msg';
+    const body = { logo_url: cfgLogo };
+    CFG_CAMPOS.forEach((k) => { body[k] = $(`cfg-${k}`).value.trim(); });
+    try {
+      await api('/configuracoes', { method: 'PUT', body: JSON.stringify(body) });
+      msg.className = 'msg ok';
+      msg.textContent = 'Configurações salvas. O próximo recibo já sai com esses dados.';
+      toast('Configurações salvas!');
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
+
+  window.enviarLogoConfig = async function (input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('pasta', 'marcas');
+      const d = await api('/upload', { method: 'POST', body: fd });
+      cfgLogo = d.url || '';
+      cfgPreview();
+      toast('Logo enviada. Clique em Salvar configurações.');
+    } catch (e) { toast(e.message, true); }
+    input.value = '';
+  };
+
+  window.removerLogoConfig = function () {
+    cfgLogo = '';
+    cfgPreview();
+    toast('Logo removida. Clique em Salvar configurações.');
   };
 
   window.addEventListener('DOMContentLoaded', () => {
     preencherSelects();
     atualizarTela();
-    setInterval(() => { if (getToken()) carregarPedidos(true); }, 60000);
+    setInterval(() => { if (getToken()) carregarVendas(true); }, 60000);
   });
 })();

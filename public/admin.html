@@ -73,6 +73,37 @@
     .var-row { display: grid; grid-template-columns: 130px 1fr 110px auto; gap: 8px; margin-bottom: 8px; align-items: center; }
     @media (max-width: 560px) { .var-row { grid-template-columns: 1fr 1fr; } }
     .hist { font-size: .86rem; padding: 6px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .kpi small { display: block; color: var(--mut); font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; }
+    .kpi strong { display: block; font-size: 1.3rem; margin-top: 4px; }
+    .kpi span { font-size: .78rem; color: var(--mut); }
+    .kpi.alerta strong { color: #f0a5a5; }
+    .venda { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #181416; margin-bottom: 10px; cursor: pointer; }
+    .venda:hover { border-color: var(--acc2); }
+    .venda .l strong { display: block; }
+    .venda .l span { font-size: .8rem; color: var(--mut); }
+    .venda .r { text-align: right; }
+    .venda .r strong { display: block; font-size: 1.05rem; }
+    .venda .r span { font-size: .78rem; color: var(--mut); }
+    .sit { display: inline-block; font-size: .66rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; margin-left: 4px; }
+    .sit-pendente { background: #b85c5c; } .sit-parcial { background: #b8862b; } .sit-paga { background: var(--ok); } .sit-cancelada { background: #555; } .sit-vencida { background: #8f2d2d; }
+    .venc { color: #f0a5a5; font-weight: 600; }
+    .hist.estornado { opacity: .5; text-decoration: line-through; }
+    .resultados { display: grid; gap: 6px; margin: 8px 0; }
+    .resultados button { text-align: left; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: #181416; color: var(--txt); cursor: pointer; font-family: inherit; font-size: .88rem; }
+    .resultados button:hover { border-color: var(--acc2); }
+    .resultados small { color: var(--mut); }
+    .sel-box { padding: 10px 12px; background: #120f10; border: 1px solid var(--line); border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .vf-item { display: grid; grid-template-columns: 1fr 70px 110px 100px auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .vf-item small { color: var(--mut); }
+    .vf-item .sub { text-align: right; font-weight: 600; }
+    @media (max-width: 560px) { .vf-item { grid-template-columns: 1fr 70px 1fr; } .vf-item .sub { text-align: left; } }
+    .totais { margin-top: 14px; padding: 12px 14px; background: #120f10; border-radius: 10px; }
+    .totais div { display: flex; justify-content: space-between; padding: 3px 0; font-size: .92rem; }
+    .totais .t { font-size: 1.1rem; font-weight: 600; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
+    .totais .s { color: #f0c27b; font-weight: 600; }
+    .dl-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
     .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(90px); background: #000; border-left: 3px solid var(--acc2); padding: 11px 22px; border-radius: 999px; font-size: .86rem; opacity: 0; transition: transform .35s, opacity .3s; z-index: 50; pointer-events: none; }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .toast.err { border-left-color: #e05a5a; }
@@ -107,10 +138,11 @@
   <div id="panelBox" class="hidden">
     <div class="tabs">
       <button type="button" class="tab active" data-tab="lista" onclick="trocarAba('lista')">Produtos</button>
-      <button type="button" class="tab" data-tab="pedidos" onclick="abrirPedidos()">Pedidos <span class="pill on hidden" id="badgePedidos">0</span></button>
+      <button type="button" class="tab" data-tab="vendas" onclick="abrirVendas()">Vendas <span class="pill on hidden" id="badgeVendas">0</span></button>
       <button type="button" class="tab" data-tab="clientes" onclick="abrirClientes()">Clientes</button>
       <button type="button" class="tab" data-tab="form" id="tabForm" onclick="novoProduto()">Novo produto</button>
       <button type="button" class="tab" data-tab="lote" onclick="trocarAba('lote')">Importar planilha</button>
+      <button type="button" class="tab" data-tab="config" onclick="abrirConfig()">Configurações</button>
     </div>
 
     <!-- LISTA -->
@@ -183,20 +215,84 @@
       <div id="formMsg" class="msg"></div>
     </div>
 
-    <!-- PEDIDOS -->
-    <div id="aba-pedidos" class="card hidden">
-      <div class="toolbar">
-        <select id="filtroPedidos" onchange="renderPedidos()">
-          <option value="abertos">Em aberto (novos e separados)</option>
-          <option value="novo">Novos</option>
-          <option value="separado">Separados</option>
-          <option value="entregue">Entregues</option>
-          <option value="cancelado">Cancelados</option>
-          <option value="todos">Todos</option>
-        </select>
-        <button type="button" class="btn sec" onclick="carregarPedidos()">Atualizar</button>
+    <!-- VENDAS -->
+    <div id="aba-vendas" class="hidden">
+      <div id="vendasLista">
+        <div class="kpis" id="vendasResumo"></div>
+        <div class="card">
+          <div class="toolbar">
+            <input id="buscaVendas" placeholder="Buscar por cliente, número ou WhatsApp..." oninput="renderVendas()">
+            <select id="filtroStatusVenda" onchange="renderVendas()">
+              <option value="">Todos os status</option>
+              <option value="abertos">Em aberto (novas e separadas)</option>
+              <option value="novo">Novas</option>
+              <option value="separado">Separadas</option>
+              <option value="entregue">Entregues</option>
+              <option value="cancelado">Canceladas</option>
+            </select>
+            <select id="filtroSituacao" onchange="renderVendas()">
+              <option value="">Todos os pagamentos</option>
+              <option value="pendente">Pendentes</option>
+              <option value="parcial">Parciais</option>
+              <option value="paga">Pagas</option>
+              <option value="vencida">Vencidas</option>
+            </select>
+            <button type="button" class="btn" onclick="novaVenda()">+ Nova venda</button>
+          </div>
+          <div id="vendasContagem" class="hint" style="margin-bottom:10px;"></div>
+          <div id="listaVendas"></div>
+        </div>
       </div>
-      <div id="listaPedidos"></div>
+
+      <div id="vendaDetalhe" class="hidden"></div>
+
+      <div id="vendaForm" class="hidden">
+        <div class="card">
+          <h3 style="margin-bottom:14px;">Nova venda</h3>
+          <label>Cliente *</label>
+          <div id="vf-cliSel" class="sel-box hidden"></div>
+          <div id="vf-cliBox">
+            <input id="vf-cliBusca" placeholder="Buscar cliente por nome ou WhatsApp..." oninput="vfBuscarCliente()">
+            <div id="vf-cliResultados" class="resultados"></div>
+            <button type="button" class="btn sec sm" onclick="vfNovaCliente()">+ Cadastrar nova cliente</button>
+          </div>
+          <div id="vf-cliNova" class="grid hidden" style="margin-top:12px;">
+            <div><label for="vf-cn-nome">Nome *</label><input id="vf-cn-nome" maxlength="80"></div>
+            <div><label for="vf-cn-wpp">WhatsApp</label><input id="vf-cn-wpp" inputmode="tel" placeholder="(98) 98563-1126"></div>
+            <div><label for="vf-cn-cidade">Cidade</label><input id="vf-cn-cidade" maxlength="60"></div>
+            <div><label for="vf-cn-end">Endereço</label><input id="vf-cn-end" maxlength="200"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:12px;">Itens</h3>
+          <input id="vf-prodBusca" placeholder="Buscar produto por nome ou código..." oninput="vfBuscarProduto()">
+          <div id="vf-prodResultados" class="resultados"></div>
+          <div id="vf-itens"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:12px;">Valores e pagamento</h3>
+          <div class="grid">
+            <div><label for="vf-desc">Desconto</label>
+              <div style="display:flex;gap:8px;"><input id="vf-desc" inputmode="decimal" placeholder="0,00" oninput="vfTotais()"><select id="vf-desc-tipo" style="width:84px;" onchange="vfTotais()"><option value="r">R$</option><option value="p">%</option></select></div></div>
+            <div><label for="vf-taxa">Taxa de entrega (R$)</label><input id="vf-taxa" inputmode="decimal" placeholder="0,00" oninput="vfTotais()"></div>
+            <div><label for="vf-origem">Origem</label>
+              <select id="vf-origem"><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="presencial">Presencial</option><option value="outro">Outro</option></select></div>
+            <div><label for="vf-data">Data da venda</label><input id="vf-data" type="date"></div>
+            <div><label for="vf-entrada">Entrada / pagamento agora (R$)</label><input id="vf-entrada" inputmode="decimal" placeholder="0,00" oninput="vfTotais()"></div>
+            <div><label for="vf-meio">Meio de pagamento</label><select id="vf-meio"></select></div>
+            <div><label for="vf-venc">Vencimento do saldo (opcional)</label><input id="vf-venc" type="date"></div>
+            <div class="full"><label for="vf-obs">Observações</label><textarea id="vf-obs" maxlength="1000" style="min-height:60px;"></textarea></div>
+          </div>
+          <div id="vf-totais" class="totais"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:16px;">
+            <button type="button" class="btn" id="vf-salvar" onclick="vfSalvar()">Registrar venda</button>
+            <button type="button" class="btn sec" onclick="abrirVendas()">Cancelar</button>
+          </div>
+          <div id="vf-msg" class="msg"></div>
+        </div>
+      </div>
     </div>
 
     <!-- CLIENTES -->
@@ -229,6 +325,34 @@
       </div>
     </div>
 
+    <!-- CONFIGURAÇÕES -->
+    <div id="aba-config" class="card hidden">
+      <h3 style="margin-bottom:6px;">Dados da loja</h3>
+      <p class="hint" style="margin-bottom:14px;">Aparecem no recibo em PDF.</p>
+      <div class="grid">
+        <div><label for="cfg-nome_loja">Nome da loja *</label><input id="cfg-nome_loja" maxlength="60"></div>
+        <div><label for="cfg-subtitulo">Subtítulo</label><input id="cfg-subtitulo" maxlength="80"></div>
+        <div><label for="cfg-documento">CNPJ / CPF (opcional)</label><input id="cfg-documento" maxlength="30"></div>
+        <div><label for="cfg-telefone">Telefone / WhatsApp da loja</label><input id="cfg-telefone" maxlength="30"></div>
+        <div class="full"><label for="cfg-endereco_loja">Endereço da loja (opcional)</label><input id="cfg-endereco_loja" maxlength="200"></div>
+        <div><label for="cfg-pix_chave">Chave Pix</label><input id="cfg-pix_chave" maxlength="100"></div>
+        <div><label for="cfg-pix_titular">Titular da conta Pix</label><input id="cfg-pix_titular" maxlength="80"></div>
+        <div class="full"><label for="cfg-mp_link">Link de pagamento (Mercado Pago)</label><input id="cfg-mp_link" maxlength="300" placeholder="https://..."></div>
+        <div class="full"><label for="cfg-rodape">Mensagem no rodapé do recibo (opcional)</label><input id="cfg-rodape" maxlength="300"></div>
+        <div class="full">
+          <label>Logo (opcional)</label>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <img id="cfg-logo-prev" alt="" style="height:56px;background:#fff;border-radius:8px;display:none;">
+            <input id="cfg-logo-file" type="file" accept="image/*" style="max-width:300px;" onchange="enviarLogoConfig(this)">
+            <button type="button" class="btn sec sm" onclick="removerLogoConfig()">Remover logo</button>
+          </div>
+          <div class="hint">Sem logo, o recibo usa o nome da loja em letras grandes.</div>
+        </div>
+      </div>
+      <div style="margin-top:16px;"><button type="button" class="btn" onclick="salvarConfig()">Salvar configurações</button></div>
+      <div id="cfgMsg" class="msg"></div>
+    </div>
+
     <!-- LOTE -->
     <div id="aba-lote" class="card hidden">
       <h3 style="margin-bottom:8px;">Importar produtos por planilha (.xlsx / .csv)</h3>
@@ -251,6 +375,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=6"></script>
+<script src="admin.js?v=8"></script>
 </body>
 </html>

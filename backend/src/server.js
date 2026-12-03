@@ -8,7 +8,11 @@ const multer = require('multer');
 const sharp = require('sharp');
 const crypto = require('crypto');
 const path = require('path');
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+const PDFDocument = require('pdfkit');
+
+// DATE do Postgres volta como texto 'AAAA-MM-DD' (sem fuso)
+types.setTypeParser(1082, (v) => v);
 const { pipeline } = require('stream');
 const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 
@@ -173,6 +177,41 @@ ALTER TABLE pedidos_loja
   ADD COLUMN IF NOT EXISTS cliente_id INTEGER,
   ADD COLUMN IF NOT EXISTS cliente_whatsapp TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS pedidos_loja_cliente_idx ON pedidos_loja (cliente_id);
+
+-- Vendas: o pedido do site é uma venda com origem 'site'
+ALTER TABLE pedidos_loja
+  ADD COLUMN IF NOT EXISTS origem TEXT NOT NULL DEFAULT 'site',
+  ADD COLUMN IF NOT EXISTS data_venda DATE,
+  ADD COLUMN IF NOT EXISTS subtotal NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS desconto NUMERIC(10,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS taxa_entrega NUMERIC(10,2) NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS vencimento DATE,
+  ADD COLUMN IF NOT EXISTS observacoes TEXT NOT NULL DEFAULT '';
+UPDATE pedidos_loja SET data_venda = (created_at AT TIME ZONE 'America/Fortaleza')::date WHERE data_venda IS NULL;
+UPDATE pedidos_loja SET subtotal = total WHERE subtotal IS NULL;
+ALTER TABLE pedidos_loja ALTER COLUMN data_venda SET DEFAULT ((NOW() AT TIME ZONE 'America/Fortaleza')::date);
+ALTER TABLE pedidos_loja ALTER COLUMN data_venda SET NOT NULL;
+CREATE INDEX IF NOT EXISTS pedidos_loja_data_idx ON pedidos_loja (data_venda DESC);
+
+CREATE TABLE IF NOT EXISTS pagamentos_loja (
+  id SERIAL PRIMARY KEY,
+  venda_id INTEGER NOT NULL,
+  data DATE NOT NULL DEFAULT ((NOW() AT TIME ZONE 'America/Fortaleza')::date),
+  meio TEXT NOT NULL,
+  valor NUMERIC(10,2) NOT NULL CHECK (valor > 0),
+  observacao TEXT NOT NULL DEFAULT '',
+  estornado BOOLEAN NOT NULL DEFAULT FALSE,
+  estornado_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS pagamentos_loja_venda_idx ON pagamentos_loja (venda_id);
+
+CREATE TABLE IF NOT EXISTS config_loja (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  dados JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO config_loja (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 `;
 
 async function ensureSchema() {
@@ -730,9 +769,12 @@ app.delete(
 );
 
 // ==========================================
-// PEDIDOS (cliente cria; admin acompanha)
+// PEDIDOS E VENDAS
+// (um pedido do site é uma venda com origem "site"; vendas manuais usam a mesma tabela)
 // ==========================================
 const STATUS_PEDIDO = ['novo', 'separado', 'entregue', 'cancelado'];
+const ORIGENS = ['site', 'whatsapp', 'instagram', 'presencial', 'outro'];
+const MEIOS_PAGAMENTO = ['Pix', 'Mercado Pago', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito', 'Transferência', 'Outro'];
 
 const pedidoLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -741,6 +783,34 @@ const pedidoLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Muitos pedidos em pouco tempo. Aguarde alguns minutos.' },
 });
+
+const hojeLocal = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' });
+const arred = (n) => Number(Number(n).toFixed(2));
+const fmtBRL = (n) => `R$ ${Number(n).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+const fmtDataBR = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '');
+
+function parseData(v, padrao) {
+  const s = String(v ?? '').trim();
+  if (!s) return padrao;
+  const d = new Date(`${s}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
+    throw new ValidationError('Data inválida. Use o formato AAAA-MM-DD.');
+  }
+  return s;
+}
+
+function parseMoeda(v, rotulo) {
+  if (v === undefined || v === null || String(v).trim() === '') return 0;
+  const n = parsePrice(v);
+  if (n < 0 || n > 999999.99) throw new ValidationError(`${rotulo} fora do intervalo permitido.`);
+  return n;
+}
+
+function normalizarMeio(v) {
+  const m = MEIOS_PAGAMENTO.find((x) => x.toLowerCase() === String(v ?? '').trim().toLowerCase());
+  if (!m) throw new ValidationError('Meio de pagamento inválido.');
+  return m;
+}
 
 const serializePedido = (r) => ({
   id: r.id,
@@ -752,9 +822,58 @@ const serializePedido = (r) => ({
   itens: Array.isArray(r.itens) ? r.itens : [],
   total: Number(r.total),
   status: r.status,
+  origem: r.origem || 'site',
+  data_venda: r.data_venda || null,
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
+
+const serializePagamento = (p) => ({
+  id: p.id,
+  data: p.data,
+  meio: p.meio,
+  valor: Number(p.valor),
+  observacao: p.observacao || '',
+  estornado: Boolean(p.estornado),
+  estornado_em: p.estornado_em || null,
+});
+
+function serializeVenda(r, pagamentos) {
+  const total = Number(r.total);
+  const pago = arred(r.pago || 0);
+  const saldo = Math.max(arred(total - pago), 0);
+  let situacao = 'pendente';
+  if (r.status === 'cancelado') situacao = 'cancelada';
+  else if (saldo <= 0) situacao = 'paga';
+  else if (pago > 0) situacao = 'parcial';
+  const venc = r.vencimento || null;
+  return {
+    ...serializePedido(r),
+    subtotal: Number(r.subtotal ?? r.total),
+    desconto: Number(r.desconto || 0),
+    taxa_entrega: Number(r.taxa_entrega || 0),
+    vencimento: venc,
+    observacoes: r.observacoes || '',
+    pago,
+    saldo,
+    situacao,
+    vencida: Boolean(venc) && (situacao === 'pendente' || situacao === 'parcial') && venc < hojeLocal(),
+    ...(pagamentos ? { pagamentos: pagamentos.map(serializePagamento) } : {}),
+  };
+}
+
+const VENDA_SELECT = `
+  SELECT v.*, COALESCE(p.pago, 0) AS pago
+    FROM pedidos_loja v
+    LEFT JOIN (SELECT venda_id, SUM(valor) AS pago FROM pagamentos_loja WHERE NOT estornado GROUP BY venda_id) p
+           ON p.venda_id = v.id`;
+
+async function carregarVenda(db, id) {
+  const { rows } = await db.query(`${VENDA_SELECT} WHERE v.id = $1`, [id]);
+  if (!rows.length) return null;
+  const pg = await db.query('SELECT * FROM pagamentos_loja WHERE venda_id = $1 ORDER BY data, id', [id]);
+  return serializeVenda(rows[0], pg.rows);
+}
 
 const lerProdutoLock = (r) => ({
   ...r,
@@ -762,7 +881,120 @@ const lerProdutoLock = (r) => ({
   variacoes: Array.isArray(r.variacoes) ? r.variacoes.map((v) => ({ ...v })) : [],
 });
 
-// Cria o pedido: preço e estoque vêm SEMPRE do banco (nunca do navegador) e o estoque baixa na hora
+function detalheProblemas(problemas) {
+  return problemas
+    .map((p) => {
+      const lab = varLabel(p.tamanho, p.cor);
+      const nomeP = lab ? `${p.nome} (${lab})` : p.nome;
+      if (p.motivo === 'insuficiente') return `${nomeP}: restam apenas ${p.disponivel}`;
+      return `${nomeP}: ${p.motivo === 'esgotado' ? 'esgotado' : 'indisponível'}`;
+    })
+    .join(' | ');
+}
+
+// Valida os itens e RESERVA o estoque (dentro da transação do chamador).
+// Preço e estoque vêm sempre do banco. Só o admin pode informar preço livre e vender produto inativo.
+async function reservarItens(client, brutos, { admin = false } = {}) {
+  if (!Array.isArray(brutos) || !brutos.length) {
+    throw new ValidationError(admin ? 'Adicione pelo menos um item à venda.' : 'O carrinho está vazio.');
+  }
+  if (brutos.length > 60) throw new ValidationError('Itens demais no pedido.');
+
+  const mapa = new Map();
+  for (const it of brutos) {
+    const id = Number(it && it.id);
+    const qty = Number(it && it.qty);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 99) {
+      throw new ValidationError('Item inválido.');
+    }
+    const tamanho = text(it.tamanho, 10);
+    const cor = text(it.cor, 40);
+    let precoLivre = null;
+    if (admin && it.preco !== undefined && it.preco !== null && String(it.preco).trim() !== '') {
+      precoLivre = parsePrice(it.preco);
+      if (precoLivre < 0 || precoLivre > 999999.99) throw new ValidationError('Preço inválido em um dos itens.');
+    }
+    const chave = `${id}|${tamanho.toLowerCase()}|${cor.toLowerCase()}|${precoLivre === null ? '' : precoLivre}`;
+    const atual = mapa.get(chave);
+    if (atual) atual.qty += qty;
+    else mapa.set(chave, { id, qty, tamanho, cor, precoLivre });
+  }
+  const lista = [...mapa.values()].sort((a, c) => a.id - c.id); // ordem fixa evita travas entre pedidos simultâneos
+  const ids = [...new Set(lista.map((i) => i.id))];
+
+  const { rows } = await client.query(
+    'SELECT id, sku, nome, preco, estoque, ativo, badge, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+    [ids]
+  );
+  const prods = new Map(rows.map((r) => [r.id, lerProdutoLock(r)]));
+
+  const problemas = [];
+  const itens = [];
+  const alterados = new Set();
+  let subtotal = 0;
+
+  for (const it of lista) {
+    const p = prods.get(it.id);
+    const base = { id: it.id, nome: p ? p.nome : 'Produto', tamanho: it.tamanho, cor: it.cor };
+    if (!p || (!admin && !p.ativo)) {
+      problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
+      continue;
+    }
+
+    let v = null;
+    let disp;
+    if (p.variacoes.length) {
+      v = findVar(p.variacoes, it.tamanho, it.cor);
+      if (!v) {
+        problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
+        continue;
+      }
+      disp = v.estoque === null || v.estoque === undefined ? null : Number(v.estoque);
+    } else {
+      disp = p.estoque;
+    }
+
+    if ((!admin && p.badge === 'esgotado') || (disp !== null && disp <= 0)) {
+      problemas.push({ ...base, motivo: 'esgotado', disponivel: 0 });
+      continue;
+    }
+    if (disp !== null && it.qty > disp) {
+      problemas.push({ ...base, motivo: 'insuficiente', disponivel: disp });
+      continue;
+    }
+
+    const precoTabela = Number(p.preco);
+    const preco = it.precoLivre === null ? precoTabela : it.precoLivre;
+    const sub = arred(preco * it.qty);
+    const tam = v ? v.tamanho || '' : '';
+    const cor = v ? v.cor || '' : '';
+    itens.push({
+      produto_id: it.id, sku: p.sku, nome: p.nome, tamanho: tam, cor, variacao: varLabel(tam, cor),
+      preco, preco_tabela: precoTabela, qty: it.qty, subtotal: sub,
+    });
+    subtotal += sub;
+
+    if (disp !== null) {
+      if (v) v.estoque = disp - it.qty;
+      else p.estoque = disp - it.qty;
+      alterados.add(it.id);
+    }
+  }
+
+  if (problemas.length) return { problemas, itens: [], subtotal: 0 };
+
+  for (const id of alterados) {
+    const p = prods.get(id);
+    const novoEstoque = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
+    await client.query(
+      'UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3',
+      [novoEstoque, JSON.stringify(p.variacoes), id]
+    );
+  }
+  return { problemas: [], itens, subtotal: arred(subtotal) };
+}
+
+// Pedido feito pela cliente no site
 app.post(
   '/api/pedidos',
   pedidoLimiter,
@@ -773,110 +1005,20 @@ app.post(
     if (nome.length < 2) throw new ValidationError('Informe seu nome.');
     if (endereco.length < 5) throw new ValidationError('Informe seu endereço completo.');
     const whatsapp = normalizeWhatsapp(b.whatsapp, true);
-
     const brutos = Array.isArray(b.itens) ? b.itens : [];
-    if (!brutos.length) throw new ValidationError('O carrinho está vazio.');
     if (brutos.length > 30) throw new ValidationError('Itens demais no pedido.');
-
-    // junta linhas repetidas do mesmo produto + tamanho + cor
-    const pedidos = new Map();
-    for (const it of brutos) {
-      const id = Number(it && it.id);
-      const qty = Number(it && it.qty);
-      if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 99) {
-        throw new ValidationError('Item inválido no carrinho.');
-      }
-      const tamanho = text(it.tamanho, 10);
-      const cor = text(it.cor, 40);
-      const chave = `${id}|${tamanho.toLowerCase()}|${cor.toLowerCase()}`;
-      const atual = pedidos.get(chave);
-      if (atual) atual.qty += qty;
-      else pedidos.set(chave, { id, qty, tamanho, cor });
-    }
-    const lista = [...pedidos.values()].sort((a, c) => a.id - c.id); // ordem fixa evita travas entre pedidos simultâneos
-    const ids = [...new Set(lista.map((i) => i.id))];
 
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query(
-        'SELECT id, sku, nome, preco, estoque, ativo, badge, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
-        [ids]
-      );
-      const prods = new Map(rows.map((r) => [r.id, lerProdutoLock(r)]));
-
-      const problemas = [];
-      const itens = [];
-      const alterados = new Set();
-      let total = 0;
-
-      for (const it of lista) {
-        const p = prods.get(it.id);
-        const base = { id: it.id, nome: p ? p.nome : 'Produto', tamanho: it.tamanho, cor: it.cor };
-        if (!p || !p.ativo) {
-          problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
-          continue;
-        }
-
-        let v = null;
-        let disp;
-        if (p.variacoes.length) {
-          v = findVar(p.variacoes, it.tamanho, it.cor);
-          if (!v) {
-            problemas.push({ ...base, motivo: 'indisponivel', disponivel: 0 });
-            continue;
-          }
-          disp = v.estoque === null || v.estoque === undefined ? null : Number(v.estoque);
-        } else {
-          disp = p.estoque;
-        }
-
-        if (p.badge === 'esgotado' || (disp !== null && disp <= 0)) {
-          problemas.push({ ...base, motivo: 'esgotado', disponivel: 0 });
-          continue;
-        }
-        if (disp !== null && it.qty > disp) {
-          problemas.push({ ...base, motivo: 'insuficiente', disponivel: disp });
-          continue;
-        }
-
-        const preco = Number(p.preco);
-        const subtotal = Number((preco * it.qty).toFixed(2));
-        const tam = v ? v.tamanho || '' : '';
-        const cor = v ? v.cor || '' : '';
-        itens.push({
-          produto_id: it.id, sku: p.sku, nome: p.nome, tamanho: tam, cor, variacao: varLabel(tam, cor),
-          preco, qty: it.qty, subtotal,
-        });
-        total += subtotal;
-
-        if (disp !== null) {
-          if (v) v.estoque = disp - it.qty;
-          else p.estoque = disp - it.qty;
-          alterados.add(it.id);
-        }
-      }
-
-      if (problemas.length) {
+      const r = await reservarItens(client, brutos);
+      if (r.problemas.length) {
         await client.query('ROLLBACK');
-        const detail = problemas
-          .map((p) => {
-            const lab = varLabel(p.tamanho, p.cor);
-            const nomeP = lab ? `${p.nome} (${lab})` : p.nome;
-            if (p.motivo === 'insuficiente') return `${nomeP}: restam apenas ${p.disponivel}`;
-            return `${nomeP}: ${p.motivo === 'esgotado' ? 'esgotado' : 'indisponível'}`;
-          })
-          .join(' | ');
-        return res.status(409).json({ error: 'Alguns itens mudaram de disponibilidade.', detail, problemas });
-      }
-
-      for (const id of alterados) {
-        const p = prods.get(id);
-        const novoEstoque = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
-        await client.query(
-          'UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3',
-          [novoEstoque, JSON.stringify(p.variacoes), id]
-        );
+        return res.status(409).json({
+          error: 'Alguns itens mudaram de disponibilidade.',
+          detail: detalheProblemas(r.problemas),
+          problemas: r.problemas,
+        });
       }
 
       // cria a cliente (ou reaproveita pelo WhatsApp) na mesma transação do pedido
@@ -889,9 +1031,9 @@ app.post(
         [nome, whatsapp, endereco]
       );
       const ins = await client.query(
-        `INSERT INTO pedidos_loja (cliente_nome, cliente_endereco, itens, total, cliente_id, cliente_whatsapp)
-         VALUES ($1, $2, $3::jsonb, $4, $5, $6) RETURNING *`,
-        [nome, endereco, JSON.stringify(itens), Number(total.toFixed(2)), cli.rows[0].id, whatsapp]
+        `INSERT INTO pedidos_loja (cliente_nome, cliente_endereco, itens, total, subtotal, cliente_id, cliente_whatsapp, origem)
+         VALUES ($1, $2, $3::jsonb, $4, $4, $5, $6, 'site') RETURNING *`,
+        [nome, endereco, JSON.stringify(r.itens), r.subtotal, cli.rows[0].id, whatsapp]
       );
       await client.query('COMMIT');
       res.status(201).json(serializePedido(ins.rows[0]));
@@ -914,6 +1056,7 @@ app.get(
 );
 
 // Muda o status. Cancelar devolve o estoque (por variação, quando houver); cancelado não reabre.
+// Venda com pagamento ativo só cancela depois de estornar os pagamentos.
 app.patch(
   '/api/pedidos/:id',
   requireAdmin,
@@ -929,18 +1072,25 @@ app.patch(
       const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
       if (!cur.rowCount) {
         await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'Pedido não encontrado.' });
+        return res.status(404).json({ error: 'Venda não encontrada.' });
       }
       const ped = cur.rows[0];
       if (ped.status === status) {
         await client.query('ROLLBACK');
-        return res.json(serializePedido(ped));
+        return res.json(await carregarVenda(pool, id));
       }
       if (ped.status === 'cancelado') {
-        throw new ValidationError('Pedido cancelado não pode ser reaberto. Peça à cliente para fazer um novo pedido.');
+        throw new ValidationError('Venda cancelada não pode ser reaberta. Faça uma nova venda.');
       }
 
       if (status === 'cancelado') {
+        const pg = await client.query(
+          'SELECT COALESCE(SUM(valor), 0) AS pago FROM pagamentos_loja WHERE venda_id = $1 AND NOT estornado',
+          [id]
+        );
+        if (Number(pg.rows[0].pago) > 0) {
+          throw new ValidationError('Esta venda tem pagamentos registrados. Estorne os pagamentos antes de cancelar.');
+        }
         const itens = Array.isArray(ped.itens) ? ped.itens : [];
         const ids = [...new Set(itens.map((i) => Number(i.produto_id)).filter((n) => Number.isInteger(n) && n > 0))].sort((a, c) => a - c);
         if (ids.length) {
@@ -977,15 +1127,507 @@ app.patch(
         }
       }
 
-      const up = await client.query('UPDATE pedidos_loja SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *', [status, id]);
+      await client.query('UPDATE pedidos_loja SET status = $1, updated_at = NOW() WHERE id = $2', [status, id]);
       await client.query('COMMIT');
-      res.json(serializePedido(up.rows[0]));
+      res.json(await carregarVenda(pool, id));
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
     } finally {
       client.release();
     }
+  })
+);
+
+// ---------- VENDAS (admin) ----------
+app.get(
+  '/api/vendas',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const hoje = hojeLocal();
+    const inicioMes = `${hoje.slice(0, 7)}-01`;
+    const { rows } = await pool.query(`${VENDA_SELECT} ORDER BY v.data_venda DESC, v.id DESC LIMIT 500`);
+    const rs = (
+      await pool.query(
+        `WITH v AS (
+           SELECT v.status, v.total, v.data_venda, v.vencimento, COALESCE(p.pago, 0) AS pago
+             FROM pedidos_loja v
+             LEFT JOIN (SELECT venda_id, SUM(valor) AS pago FROM pagamentos_loja WHERE NOT estornado GROUP BY venda_id) p
+                    ON p.venda_id = v.id)
+         SELECT
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND data_venda >= $1::date) AS vendas_mes_qtd,
+           COALESCE(SUM(total) FILTER (WHERE status <> 'cancelado' AND data_venda >= $1::date), 0) AS vendas_mes_total,
+           COALESCE(SUM(total - pago) FILTER (WHERE status <> 'cancelado' AND total - pago > 0), 0) AS a_receber,
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $2::date) AS vencidas_qtd,
+           COALESCE(SUM(total - pago) FILTER (WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $2::date), 0) AS vencidas_valor,
+           COUNT(*) FILTER (WHERE status = 'novo') AS novas
+         FROM v`,
+        [inicioMes, hoje]
+      )
+    ).rows[0];
+    const rec = (
+      await pool.query('SELECT COALESCE(SUM(valor), 0) AS recebido FROM pagamentos_loja WHERE NOT estornado AND data >= $1::date', [inicioMes])
+    ).rows[0];
+    res.json({
+      resumo: {
+        vendas_mes_qtd: Number(rs.vendas_mes_qtd),
+        vendas_mes_total: Number(rs.vendas_mes_total),
+        recebido_mes: Number(rec.recebido),
+        a_receber: Number(rs.a_receber),
+        vencidas_qtd: Number(rs.vencidas_qtd),
+        vencidas_valor: Number(rs.vencidas_valor),
+        novas: Number(rs.novas),
+      },
+      vendas: rows.map((r) => serializeVenda(r)),
+    });
+  })
+);
+
+app.get(
+  '/api/vendas/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const v = await carregarVenda(pool, id);
+    if (!v) return res.status(404).json({ error: 'Venda não encontrada.' });
+    res.json(v);
+  })
+);
+
+// Venda cadastrada pelo admin (WhatsApp, Instagram, presencial...)
+app.post(
+  '/api/vendas',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const b = req.body || {};
+    const origem = text(b.origem || 'whatsapp', 20).toLowerCase();
+    if (!ORIGENS.includes(origem)) throw new ValidationError('Origem inválida.');
+    const dataVenda = parseData(b.data_venda, hojeLocal());
+    const vencimento = b.vencimento ? parseData(b.vencimento, null) : null;
+    const desconto = parseMoeda(b.desconto, 'Desconto');
+    const taxa = parseMoeda(b.taxa_entrega, 'Taxa de entrega');
+    const obs = text(b.observacoes, 1000);
+
+    const pagIn = (Array.isArray(b.pagamentos) ? b.pagamentos : []).filter((p) => p && String(p.valor ?? '').trim() !== '');
+    const pagamentos = pagIn.map((p) => {
+      const valor = parsePrice(p.valor);
+      if (!(valor > 0)) throw new ValidationError('O valor do pagamento deve ser maior que zero.');
+      return { meio: normalizarMeio(p.meio), valor, data: parseData(p.data, dataVenda), observacao: text(p.observacao, 200) };
+    });
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      let cli;
+      if (b.cliente_id) {
+        const r = await client.query('SELECT * FROM clientes_loja WHERE id = $1', [Number(b.cliente_id)]);
+        if (!r.rowCount) throw new ValidationError('Cliente não encontrada.');
+        cli = r.rows[0];
+      } else if (b.cliente && typeof b.cliente === 'object') {
+        const c = validateCliente(b.cliente);
+        const r = c.whatsapp
+          ? await client.query(
+              `INSERT INTO clientes_loja (nome, whatsapp, endereco, cidade) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (whatsapp) WHERE whatsapp <> '' DO UPDATE SET updated_at = NOW() RETURNING *`,
+              [c.nome, c.whatsapp, c.endereco, c.cidade]
+            )
+          : await client.query(
+              'INSERT INTO clientes_loja (nome, whatsapp, endereco, cidade) VALUES ($1, $2, $3, $4) RETURNING *',
+              [c.nome, c.whatsapp, c.endereco, c.cidade]
+            );
+        cli = r.rows[0];
+      } else {
+        throw new ValidationError('Informe a cliente da venda.');
+      }
+
+      const r = await reservarItens(client, b.itens, { admin: true });
+      if (r.problemas.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Estoque insuficiente para concluir a venda.',
+          detail: `${detalheProblemas(r.problemas)}. Ajuste o estoque do produto ou a quantidade.`,
+          problemas: r.problemas,
+        });
+      }
+
+      if (desconto > r.subtotal) throw new ValidationError('O desconto não pode ser maior que o subtotal.');
+      const total = arred(r.subtotal - desconto + taxa);
+      const somaPag = arred(pagamentos.reduce((a, p) => a + p.valor, 0));
+      if (somaPag > total + 0.005) throw new ValidationError('O pagamento informado é maior que o total da venda.');
+
+      const ins = await client.query(
+        `INSERT INTO pedidos_loja
+           (cliente_nome, cliente_endereco, cliente_id, cliente_whatsapp, itens, subtotal, desconto, taxa_entrega, total,
+            origem, data_venda, vencimento, observacoes, status)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, $13, 'novo') RETURNING id`,
+        [cli.nome, cli.endereco || '', cli.id, cli.whatsapp || '', JSON.stringify(r.itens), r.subtotal, desconto, taxa, total,
+         origem, dataVenda, vencimento, obs]
+      );
+      const vid = ins.rows[0].id;
+      for (const p of pagamentos) {
+        await client.query(
+          'INSERT INTO pagamentos_loja (venda_id, data, meio, valor, observacao) VALUES ($1, $2, $3, $4, $5)',
+          [vid, p.data, p.meio, p.valor, p.observacao]
+        );
+      }
+      await client.query('COMMIT');
+      res.status(201).json(await carregarVenda(pool, vid));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// Dados que não mexem em valores: observações, vencimento, origem e data
+app.patch(
+  '/api/vendas/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const b = req.body || {};
+    const sets = [];
+    const vals = [];
+    const add = (col, val) => { vals.push(val); sets.push(`${col} = $${vals.length}`); };
+    if (b.observacoes !== undefined) add('observacoes', text(b.observacoes, 1000));
+    if (b.vencimento !== undefined) add('vencimento', b.vencimento ? parseData(b.vencimento, null) : null);
+    if (b.data_venda !== undefined) add('data_venda', parseData(b.data_venda, hojeLocal()));
+    if (b.origem !== undefined) {
+      const o = text(b.origem, 20).toLowerCase();
+      if (!ORIGENS.includes(o)) throw new ValidationError('Origem inválida.');
+      add('origem', o);
+    }
+    if (!sets.length) return res.status(400).json({ error: 'Nenhum campo para atualizar.' });
+    vals.push(id);
+    const r = await pool.query(`UPDATE pedidos_loja SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $${vals.length} RETURNING id`, vals);
+    if (!r.rowCount) return res.status(404).json({ error: 'Venda não encontrada.' });
+    res.json(await carregarVenda(pool, id));
+  })
+);
+
+app.post(
+  '/api/vendas/:id/pagamentos',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const b = req.body || {};
+    const meio = normalizarMeio(b.meio);
+    const valor = parsePrice(b.valor);
+    if (!(valor > 0)) throw new ValidationError('Informe o valor do pagamento.');
+    const data = parseData(b.data, hojeLocal());
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const v = await client.query('SELECT id, total, status FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
+      if (!v.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Venda não encontrada.' });
+      }
+      if (v.rows[0].status === 'cancelado') throw new ValidationError('Venda cancelada não recebe pagamentos.');
+      const pg = await client.query(
+        'SELECT COALESCE(SUM(valor), 0) AS pago FROM pagamentos_loja WHERE venda_id = $1 AND NOT estornado',
+        [id]
+      );
+      const saldo = arred(Number(v.rows[0].total) - Number(pg.rows[0].pago));
+      if (valor > saldo + 0.005) {
+        throw new ValidationError(saldo > 0 ? `O valor excede o saldo da venda (${fmtBRL(saldo)}).` : 'Esta venda já está quitada.');
+      }
+      await client.query(
+        'INSERT INTO pagamentos_loja (venda_id, data, meio, valor, observacao) VALUES ($1, $2, $3, $4, $5)',
+        [id, data, meio, valor, text(b.observacao, 200)]
+      );
+      await client.query('COMMIT');
+      res.status(201).json(await carregarVenda(pool, id));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// Pagamento não se edita nem se apaga: estorna (o histórico continua visível)
+app.post(
+  '/api/vendas/:id/pagamentos/:pid/estornar',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const pid = Number(req.params.pid);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(pid) || pid <= 0) {
+      return res.status(400).json({ error: 'ID inválido.' });
+    }
+    const r = await pool.query(
+      'UPDATE pagamentos_loja SET estornado = TRUE, estornado_em = NOW() WHERE id = $1 AND venda_id = $2 AND NOT estornado RETURNING id',
+      [pid, id]
+    );
+    if (!r.rowCount) throw new ValidationError('Pagamento não encontrado ou já estornado.');
+    res.json(await carregarVenda(pool, id));
+  })
+);
+
+// ---------- CONFIGURAÇÕES DA LOJA (usadas no recibo) ----------
+const CONFIG_PADRAO = {
+  nome_loja: 'NIMARI',
+  subtitulo: 'Cosméticos & Moda Íntima',
+  documento: '',
+  telefone: '',
+  endereco_loja: '',
+  pix_chave: '',
+  pix_titular: '',
+  mp_link: '',
+  logo_url: '',
+  rodape: '',
+};
+
+async function lerConfig() {
+  const { rows } = await pool.query('SELECT dados FROM config_loja WHERE id = 1');
+  return { ...CONFIG_PADRAO, ...(rows[0] ? rows[0].dados : {}) };
+}
+
+app.get('/api/configuracoes', requireAdmin, wrap(async (_req, res) => res.json(await lerConfig())));
+
+app.put(
+  '/api/configuracoes',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const b = req.body || {};
+    const atual = await lerConfig();
+    const novo = { ...atual };
+    const limites = { nome_loja: 60, subtitulo: 80, documento: 30, telefone: 30, endereco_loja: 200, pix_chave: 100, pix_titular: 80, mp_link: 300, logo_url: 300, rodape: 300 };
+    for (const [campo, max] of Object.entries(limites)) {
+      if (b[campo] !== undefined) novo[campo] = text(b[campo], max);
+    }
+    if (!novo.nome_loja) throw new ValidationError('Informe o nome da loja.');
+    if (novo.mp_link && !/^(https:\/\/|link\.mercadopago)/i.test(novo.mp_link)) {
+      throw new ValidationError('O link do Mercado Pago deve começar com https://');
+    }
+    if (novo.logo_url && !/^\/media\/(marcas|produtos|sobre)\/[A-Za-z0-9._-]+\.webp$/.test(novo.logo_url)) {
+      throw new ValidationError('Logo inválida. Envie a imagem pelo botão de upload.');
+    }
+    await pool.query('UPDATE config_loja SET dados = $1::jsonb, updated_at = NOW() WHERE id = 1', [JSON.stringify(novo)]);
+    res.json(novo);
+  })
+);
+
+// ---------- RECIBO EM PDF ----------
+async function carregarLogo(cfg) {
+  const m = String(cfg.logo_url || '').match(/^\/media\/([a-z0-9_-]+)\/([A-Za-z0-9._-]+\.webp)$/i);
+  if (!m || !r2Client || !R2_BUCKET_NAME) return null;
+  try {
+    const obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: `${m[1]}/${m[2]}` }));
+    const buf = Buffer.from(await obj.Body.transformToByteArray());
+    return await sharp(buf).resize({ height: 160, withoutEnlargement: true }).png().toBuffer();
+  } catch (err) {
+    console.warn('[recibo] logo indisponível:', err.message);
+    return null;
+  }
+}
+
+const slugArquivo = (s) =>
+  String(s || 'cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'cliente';
+
+function gerarReciboPdf(venda, cfg, logoBuf) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `Pedido ${venda.numero}`, Author: cfg.nome_loja } });
+    const chunks = [];
+    doc.on('data', (c) => chunks.push(c));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const L = 40;
+    const W = 515;
+    const R = L + W;
+    const INK = '#2D2D2D';
+    const MUTED = '#6B6B6B';
+    const LINE = '#D9CCC7';
+    const ACC = '#B08777';
+    const BG = '#F6EEEB';
+    let y = 40;
+
+    const linha = (yy, cor = LINE) => doc.moveTo(L, yy).lineTo(R, yy).lineWidth(0.7).strokeColor(cor).stroke();
+    const secao = (titulo) => {
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(ACC).text(titulo, L, y, { width: W, characterSpacing: 1.5 });
+      y = doc.y + 5;
+    };
+    const novaPaginaSe = (altura) => {
+      if (y + altura > 770) { doc.addPage(); y = 40; return true; }
+      return false;
+    };
+
+    // cabeçalho
+    if (logoBuf) {
+      try { doc.image(logoBuf, (595 - 80) / 2, y, { fit: [80, 64], align: 'center' }); y += 70; } catch (_) { logoBuf = null; }
+    }
+    if (!logoBuf) {
+      doc.font('Times-Bold').fontSize(26).fillColor(INK).text(String(cfg.nome_loja).toUpperCase(), L, y, { width: W, align: 'center', characterSpacing: 6 });
+      y = doc.y + 2;
+    }
+    if (cfg.subtitulo) {
+      doc.font('Helvetica').fontSize(8).fillColor(ACC).text(String(cfg.subtitulo).toUpperCase(), L, y, { width: W, align: 'center', characterSpacing: 2 });
+      y = doc.y + 12;
+    } else y += 6;
+    linha(y); y += 16;
+
+    // título, número e data
+    doc.font('Helvetica-Bold').fontSize(16).fillColor(INK).text('PEDIDO', L, y);
+    doc.font('Helvetica-Bold').fontSize(12).fillColor(INK).text(`Nº ${venda.numero}`, L, y + 2, { width: W, align: 'right' });
+    y += 22;
+    doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Data: ${fmtDataBR(venda.data_venda)}`, L, y, { width: W, align: 'right' });
+    const sit = { paga: ['PAGO', '#2F7D4F'], parcial: ['PAGAMENTO PARCIAL', '#B8862B'], pendente: ['PAGAMENTO PENDENTE', '#B85C5C'], cancelada: ['CANCELADA', '#B85C5C'] }[venda.situacao];
+    if (sit) doc.font('Helvetica-Bold').fontSize(9).fillColor(sit[1]).text(sit[0], L, y, { characterSpacing: 1 });
+    y += 24;
+
+    // cliente
+    secao('CLIENTE');
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(INK).text(venda.cliente_nome, L, y, { width: W });
+    y = doc.y + 1;
+    const contato = [venda.cliente_whatsapp ? `WhatsApp: ${venda.cliente_whatsapp.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3')}` : '', venda.cliente_endereco].filter(Boolean).join('  ·  ');
+    if (contato) { doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(contato, L, y, { width: W }); y = doc.y; }
+    y += 14;
+
+    // itens
+    const col = { prod: L, qtd: L + 262, un: L + 300, unit: L + 330, sub: L + 420 };
+    const cabecalhoTabela = (titulos, xs, aligns) => {
+      doc.rect(L, y, W, 20).fill(BG);
+      titulos.forEach((t, i) => {
+        doc.font('Helvetica-Bold').fontSize(8).fillColor(INK).text(t, xs[i].x + 4, y + 6, { width: xs[i].w - 8, align: aligns[i] });
+      });
+      y += 20;
+    };
+    const colsItens = [{ x: col.prod, w: 262 }, { x: col.qtd, w: 38 }, { x: col.un, w: 30 }, { x: col.unit, w: 90 }, { x: col.sub, w: 95 }];
+    const alItens = ['left', 'center', 'center', 'right', 'right'];
+    const titItens = ['PRODUTO', 'QTD', 'UN', 'UNIT. (R$)', 'SUBTOTAL'];
+    cabecalhoTabela(titItens, colsItens, alItens);
+    for (const it of venda.itens) {
+      const nome = `${it.nome}${it.variacao ? ` (${it.variacao})` : ''}`;
+      doc.font('Helvetica').fontSize(9);
+      const h = Math.max(doc.heightOfString(nome, { width: 254 }) + 10, 20);
+      if (novaPaginaSe(h + 20)) cabecalhoTabela(titItens, colsItens, alItens);
+      doc.font('Helvetica').fontSize(9).fillColor(INK);
+      doc.text(nome, colsItens[0].x + 4, y + 5, { width: 254 });
+      doc.text(String(it.qty), colsItens[1].x, y + 5, { width: colsItens[1].w, align: 'center' });
+      doc.text('Und', colsItens[2].x, y + 5, { width: colsItens[2].w, align: 'center' });
+      doc.text(fmtBRL(it.preco), colsItens[3].x, y + 5, { width: colsItens[3].w - 4, align: 'right' });
+      doc.text(fmtBRL(it.subtotal), colsItens[4].x, y + 5, { width: colsItens[4].w - 4, align: 'right' });
+      y += h;
+      linha(y);
+    }
+    y += 12;
+
+    // totais
+    const par = (rotulo, valor, { bold = false, cor = INK, tam = 9.5 } = {}) => {
+      novaPaginaSe(18);
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(tam).fillColor(cor);
+      doc.text(rotulo, L + 290, y, { width: 120 });
+      doc.text(valor, L + 410, y, { width: 105, align: 'right' });
+      y += tam + 7;
+    };
+    par('Subtotal:', fmtBRL(venda.subtotal));
+    if (venda.desconto > 0) par('Desconto:', `- ${fmtBRL(venda.desconto)}`);
+    if (venda.taxa_entrega > 0) par('Taxa de entrega:', fmtBRL(venda.taxa_entrega));
+    linha(y - 2, INK); y += 4;
+    par('Total da venda:', fmtBRL(venda.total), { bold: true, tam: 11 });
+    par('Total pago:', fmtBRL(venda.pago));
+    par('Saldo restante:', fmtBRL(venda.saldo), { bold: true, cor: venda.saldo > 0 && venda.situacao !== 'cancelada' ? '#B85C5C' : '#2F7D4F', tam: 10.5 });
+    if (venda.vencimento && venda.saldo > 0) par('Vencimento do saldo:', fmtDataBR(venda.vencimento), { cor: MUTED, tam: 9 });
+    y += 10;
+
+    // histórico de pagamentos
+    novaPaginaSe(60);
+    secao('HISTÓRICO DE PAGAMENTOS');
+    const pagamentos = venda.pagamentos || [];
+    if (!pagamentos.length) {
+      doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Nenhum pagamento registrado.', L, y, { width: W });
+      y = doc.y + 12;
+    } else {
+      const colsPg = [{ x: L, w: 110 }, { x: L + 110, w: 250 }, { x: L + 360, w: 155 }];
+      const titPg = ['DATA', 'MEIO', 'VALOR'];
+      const alPg = ['left', 'left', 'right'];
+      cabecalhoTabela(titPg, colsPg, alPg);
+      for (const p of pagamentos) {
+        if (novaPaginaSe(40)) cabecalhoTabela(titPg, colsPg, alPg);
+        const cor = p.estornado ? '#9A9A9A' : INK;
+        doc.font('Helvetica').fontSize(9).fillColor(cor);
+        doc.text(fmtDataBR(p.data), colsPg[0].x + 4, y + 5, { width: colsPg[0].w - 8 });
+        doc.text(`${p.meio}${p.estornado ? ' (estornado)' : ''}${p.observacao ? ` - ${p.observacao}` : ''}`, colsPg[1].x + 4, y + 5, { width: colsPg[1].w - 8 });
+        doc.text(fmtBRL(p.valor), colsPg[2].x, y + 5, { width: colsPg[2].w - 4, align: 'right' });
+        y += 20;
+        linha(y);
+      }
+      y += 8;
+      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(INK).text(`Total pago: ${fmtBRL(venda.pago)}`, L, y, { width: W, align: 'right' });
+      y += 24;
+    }
+
+    // forma de pagamento
+    const formas = [];
+    if (cfg.mp_link) formas.push(`Mercado Pago: ${cfg.mp_link}`);
+    if (cfg.pix_chave) formas.push(`Chave Pix: ${cfg.pix_chave}`);
+    if (cfg.pix_titular) formas.push(cfg.pix_titular);
+    if (formas.length) {
+      novaPaginaSe(20 + formas.length * 14);
+      secao('FORMA DE PAGAMENTO');
+      for (const f of formas) {
+        doc.font('Helvetica').fontSize(9).fillColor(INK).text(f, L, y, { width: W });
+        y = doc.y + 2;
+      }
+      y += 12;
+    }
+
+    // observações
+    novaPaginaSe(50);
+    secao('OBSERVAÇÕES');
+    doc.font('Helvetica').fontSize(9).fillColor(INK).text(venda.observacoes || ' ', L, y, { width: W });
+    y = Math.max(doc.y, y + 14) + 26;
+
+    // assinaturas
+    novaPaginaSe(60);
+    y += 24;
+    linha(y, INK);
+    doc.moveTo(L + 290, y).lineTo(R, y).lineWidth(0.7).strokeColor(INK).stroke();
+    doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+    doc.text('Assinatura do Cliente', L, y + 4, { width: 225, align: 'center' });
+    doc.text('Assinatura do Vendedor', L + 290, y + 4, { width: 225, align: 'center' });
+    y += 28;
+
+    if (cfg.rodape) {
+      doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(cfg.rodape, L, y, { width: W, align: 'center' });
+    }
+    // rodapé na última página
+    const gerado = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
+    const fim = [cfg.nome_loja, cfg.subtitulo, cfg.documento].filter(Boolean).join(' — ');
+    doc.font('Helvetica').fontSize(7).fillColor('#9A9A9A').text(`${fim} — gerado em ${gerado}`, L, 790, { width: W, align: 'center', lineBreak: false });
+    doc.end();
+  });
+}
+
+app.get(
+  '/api/vendas/:id/recibo.pdf',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const venda = await carregarVenda(pool, id);
+    if (!venda) return res.status(404).json({ error: 'Venda não encontrada.' });
+    const cfg = await lerConfig();
+    const pdf = await gerarReciboPdf(venda, cfg, await carregarLogo(cfg));
+    const nome = `pedido_${slugArquivo(venda.cliente_nome)}__${venda.data_venda}.pdf`;
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${nome}"`,
+      'Content-Length': String(pdf.length),
+      'Cache-Control': 'no-store',
+      'X-Filename': nome,
+    });
+    res.send(pdf);
   })
 );
 
