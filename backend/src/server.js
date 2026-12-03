@@ -8,6 +8,7 @@ const multer = require('multer');
 const sharp = require('sharp');
 const crypto = require('crypto');
 const path = require('path');
+const fsp = require('fs/promises');
 const { Pool, types } = require('pg');
 const PDFDocument = require('pdfkit');
 
@@ -344,7 +345,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem', 'moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -2002,7 +2003,186 @@ app.use(
 );
 
 app.get('/admin', (_req, res) => res.sendFile(path.join(PUBLIC_ROOT, 'admin.html')));
-app.get('/produto/:uid', (_req, res) => res.sendFile(path.join(PUBLIC_ROOT, 'produto.html')));
+
+// ==========================================
+// PÁGINA DE PRODUTO (renderizada no servidor para a prévia do WhatsApp e do Google)
+// ==========================================
+const slugify = (t) =>
+  String(t || 'produto')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'produto';
+const produtoPath = (p) => `/produto/${slugify(p.nome)}-${p.id}`;
+const baseUrl = (req) => (process.env.SITE_URL ? String(process.env.SITE_URL).replace(/\/$/, '') : `${req.protocol}://${req.get('host')}`);
+const absUrl = (req, u) => (/^https?:\/\//i.test(u) ? u : `${baseUrl(req)}${u.startsWith('/') ? '' : '/'}${u}`);
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const jsonSeguro = (o) => JSON.stringify(o).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+const CAMPOS_PUBLICOS = 'id, sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, wpp, mp_link, estoque, variacoes';
+const produtoPublico = (r) => ({
+  id: r.id,
+  sku: r.sku,
+  nome: r.nome,
+  descricao: r.descricao || '',
+  categoria: r.categoria,
+  subcategoria: r.subcategoria || '',
+  marca: r.marca || '',
+  preco: Number(r.preco) || 0,
+  precoAntigo: r.preco_antigo == null ? null : Number(r.preco_antigo),
+  badge: r.badge || 'none',
+  imagem: r.imagem || '',
+  imagens: Array.isArray(r.imagens) ? r.imagens : [],
+  wpp: String(r.wpp || '').replace(/\D/g, ''),
+  mpLink: r.mp_link || '',
+  estoque: r.estoque === null || r.estoque === undefined ? null : Number(r.estoque),
+  variacoes: Array.isArray(r.variacoes) ? r.variacoes : [],
+  esgotado: r.badge === 'esgotado' || (r.estoque !== null && r.estoque !== undefined && Number(r.estoque) <= 0),
+  url: produtoPath(r),
+});
+
+async function buscarProdutoPublico(ident) {
+  const txt = String(ident || '').trim();
+  if (!txt || txt.length > 120) return null;
+  const m = txt.match(/(?:^|-)(\d+)$/);
+  if (m) {
+    const r = await pool.query(`SELECT ${CAMPOS_PUBLICOS} FROM produtos WHERE ativo = TRUE AND id = $1`, [Number(m[1])]);
+    if (r.rows.length) return r.rows[0];
+  }
+  const r2 = await pool.query(`SELECT ${CAMPOS_PUBLICOS} FROM produtos WHERE ativo = TRUE AND UPPER(sku) = UPPER($1)`, [txt]);
+  return r2.rows[0] || null;
+}
+
+function paginaNaoEncontrada(res) {
+  res
+    .status(404)
+    .set('Content-Type', 'text/html; charset=utf-8')
+    .send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Produto não encontrado · NIMARI</title>
+<style>body{font-family:Jost,system-ui,sans-serif;background:#FFFAF8;color:#2D2D2D;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center;padding:24px}h1{font-family:Georgia,serif;letter-spacing:.3em;font-size:1.6rem}a{display:inline-block;margin-top:18px;padding:12px 26px;background:#2D2D2D;color:#fff;text-decoration:none;letter-spacing:.1em;text-transform:uppercase;font-size:.8rem}</style></head>
+<body><div><h1>NIMARI</h1><p>Esse produto não está mais disponível.</p><a href="/">Ver a vitrine</a></div></body></html>`);
+}
+
+app.get(
+  '/produto/:ident',
+  wrap(async (req, res) => {
+    const row = await buscarProdutoPublico(req.params.ident);
+    if (!row) return paginaNaoEncontrada(res);
+    const p = produtoPublico(row);
+    if (req.params.ident !== p.url.split('/').pop()) return res.redirect(301, p.url); // link antigo (código) → link bonito
+
+    const rel = await pool.query(
+      `SELECT ${CAMPOS_PUBLICOS} FROM produtos WHERE ativo = TRUE AND id <> $1 AND categoria = $2 ORDER BY (badge = 'esgotado'), id DESC LIMIT 8`,
+      [p.id, row.categoria]
+    );
+    const relacionados = rel.rows.map(produtoPublico).map((x) => ({
+      id: x.id, nome: x.nome, preco: x.preco, precoAntigo: x.precoAntigo, imagem: x.imagem, url: x.url, esgotado: x.esgotado, badge: x.badge,
+    }));
+
+    const url = absUrl(req, p.url);
+    const img = absUrl(req, `/og/${p.id}.jpg`);
+    const precoTxt = fmtBRL(p.preco);
+    const desc = (p.descricao || `${p.nome} na NIMARI — cosméticos e moda íntima.`).replace(/\s+/g, ' ').slice(0, 180);
+    const titulo = `${p.nome} · ${precoTxt} · NIMARI`;
+    const ld = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: p.nome,
+      sku: p.sku,
+      description: desc,
+      image: [img],
+      ...(p.marca ? { brand: { '@type': 'Brand', name: p.marca } } : {}),
+      offers: {
+        '@type': 'Offer',
+        url,
+        priceCurrency: 'BRL',
+        price: p.preco.toFixed(2),
+        availability: p.esgotado ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+      },
+    };
+    const meta = `
+<title>${escHtml(titulo)}</title>
+<meta name="description" content="${escHtml(desc)}">
+<link rel="canonical" href="${escHtml(url)}">
+<meta property="og:type" content="product">
+<meta property="og:site_name" content="NIMARI">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="${escHtml(`${p.nome} · ${precoTxt}`)}">
+<meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:url" content="${escHtml(url)}">
+<meta property="og:image" content="${escHtml(img)}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="product:price:amount" content="${p.preco.toFixed(2)}">
+<meta property="product:price:currency" content="BRL">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">${jsonSeguro(ld)}</script>`;
+
+    let html;
+    try {
+      html = await fsp.readFile(path.join(PUBLIC_ROOT, 'produto.html'), 'utf8');
+    } catch {
+      return res.status(500).send('Página de produto indisponível.');
+    }
+    html = html
+      .replace('<!--META-->', () => meta)
+      .replace('<!--DATA-->', () => `<script type="application/json" id="dadosProduto">${jsonSeguro({ produto: p, relacionados, url, wppLoja: process.env.WPP_NUMBER || '5598985631126' })}</script>`);
+    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).send(html);
+  })
+);
+
+// Imagem de prévia (1200x630, JPEG) para WhatsApp/Instagram/Facebook — o WhatsApp lida melhor com JPEG do que com WebP
+const ogCache = new Map();
+app.get(
+  '/og/:id.jpg',
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
+    const logo = () => res.sendFile(path.join(PUBLIC_ROOT, 'favicon_io', 'android-chrome-512x512.png'));
+    const r = await pool.query('SELECT imagem, imagens FROM produtos WHERE ativo = TRUE AND id = $1', [id]);
+    if (!r.rows.length) return res.status(404).end();
+    const origem = r.rows[0].imagem || (Array.isArray(r.rows[0].imagens) ? r.rows[0].imagens[0] : '');
+    const m = String(origem || '').match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+\.webp)$/);
+    if (!m || !PASTAS.has(m[1]) || !r2Client || !R2_BUCKET_NAME) return logo();
+
+    const chave = `${m[1]}/${m[2]}`;
+    let jpg = ogCache.get(chave);
+    if (!jpg) {
+      try {
+        const obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: chave }));
+        const chunks = [];
+        for await (const c of obj.Body) chunks.push(c);
+        jpg = await sharp(Buffer.concat(chunks))
+          .resize(1200, 630, { fit: 'contain', background: '#FFFAF8' })
+          .jpeg({ quality: 82, mozjpeg: true })
+          .toBuffer();
+        if (ogCache.size >= 150) ogCache.delete(ogCache.keys().next().value);
+        ogCache.set(chave, jpg);
+      } catch (err) {
+        console.error('[og] falha ao gerar prévia:', err.message);
+        return logo();
+      }
+    }
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=86400' }).send(jpg);
+  })
+);
+
+app.get(
+  '/sitemap.xml',
+  wrap(async (req, res) => {
+    const base = baseUrl(req);
+    const { rows } = await pool.query('SELECT id, nome, updated_at FROM produtos WHERE ativo = TRUE ORDER BY id DESC LIMIT 2000');
+    const urls = [`<url><loc>${base}/</loc></url>`].concat(
+      rows.map((r) => `<url><loc>${escHtml(base + produtoPath(r))}</loc>${r.updated_at ? `<lastmod>${new Date(r.updated_at).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`)
+    );
+    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`);
+  })
+);
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nAllow: /\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
+});
 
 // Fallback: só devolve a home para URLs sem extensão; arquivos inexistentes dão 404 de verdade
 app.use((req, res) => {

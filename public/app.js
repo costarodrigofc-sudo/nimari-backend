@@ -20,7 +20,6 @@
     'infantil-cosm': 'Cosméticos › Infantil',
     'outros-cosm': 'Cosméticos › Outros',
     'intima-fem': 'Confecção › Moda Íntima Feminina',
-'moda-fem': 'Confecção › Moda Feminina',
     'intima-inf': 'Confecção › Moda Íntima Infantil',
     'sutia': 'Confecção › Sutiã',
     'calcinha': 'Confecção › Calcinha',
@@ -245,6 +244,11 @@
     });
   }
 
+  // Link da página própria do produto (igual ao gerado no servidor)
+  const slugify = (t) =>
+    String(t || 'produto').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'produto';
+  const produtoHref = (p) => `/produto/${slugify(p.nome)}-${p.id}`;
+
   function badgeKey(p) {
     if (p.esgotado) return 'esgotado';
     return BADGES[p.badge] ? p.badge : '';
@@ -279,14 +283,14 @@
         const low = !p.esgotado && p.estoque !== null && p.estoque <= LOW_STOCK;
 
         return `
-          <article class="product-card ${p.esgotado ? 'is-soldout' : ''}" onclick="openProductModal('${id}')">
+          <article class="product-card ${p.esgotado ? 'is-soldout' : ''}" onclick="location.href='${escapeAttr(produtoHref(p))}'">
             <div class="product-img-wrap">
               ${bk ? `<span class="product-badge badge-${bk}">${BADGES[bk]}</span>` : ''}
               <img class="product-img" src="${escapeAttr(p.imagem || FALLBACK_IMG)}" alt="${escapeAttr(p.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
             </div>
             <div class="product-body">
               <span class="product-cat">${escapeHtml(subLabel)}</span>
-              <h3 class="product-name">${escapeHtml(p.nome)}</h3>
+              <h3 class="product-name"><a href="${escapeAttr(produtoHref(p))}" style="color:inherit;text-decoration:none">${escapeHtml(p.nome)}</a></h3>
               ${p.descricao ? `<p class="product-desc">${escapeHtml(p.descricao)}</p>` : ''}
               <div class="product-price-row">
                 <span class="product-price">${formatBRL(p.preco)}</span>
@@ -294,8 +298,8 @@
               </div>
               ${low ? `<p class="product-stock-low">${p.estoque === 1 ? 'Última unidade' : `Últimas ${p.estoque} unidades`}</p>` : ''}
               <div class="product-actions" onclick="event.stopPropagation()">
-                <button type="button" class="btn-add-cart" ${p.esgotado ? 'disabled' : ''} onclick="${p.variacoes.length ? `openProductModal('${id}')` : `addToCartById('${id}')`}">${p.esgotado ? 'Esgotado' : p.variacoes.length ? 'Escolher' : 'Adicionar'}</button>
-                <button type="button" class="btn-details" onclick="openProductModal('${id}')">Detalhes</button>
+                <button type="button" class="btn-add-cart" ${p.esgotado ? 'disabled' : ''} onclick="${p.variacoes.length ? `location.href='${escapeAttr(produtoHref(p))}'` : `addToCartById('${id}')`}">${p.esgotado ? 'Esgotado' : p.variacoes.length ? 'Escolher' : 'Adicionar'}</button>
+                <button type="button" class="btn-details" onclick="location.href='${escapeAttr(produtoHref(p))}'">Detalhes</button>
               </div>
             </div>
           </article>`;
@@ -547,7 +551,7 @@
   window.addToCartById = function (id) {
     const prod = findProduct(id);
     if (!prod) return;
-    if (prod.variacoes.length) { window.openProductModal(id); return; }
+    if (prod.variacoes.length) { location.href = produtoHref(prod); return; }
     addItemToCart(prod);
   };
 
@@ -916,6 +920,13 @@
     if (ham && mob) ham.addEventListener('click', () => mob.classList.toggle('open'));
     ensureWhatsappField();
     prefillCliente();
-    loadSavedConfig().then(loadProducts);
+    loadSavedConfig().then(loadProducts).then(() => {
+      // vindo da página do produto: abre a sacola
+      if (new URLSearchParams(location.search).get('sacola') === '1') {
+        history.replaceState(null, '', location.pathname + location.hash);
+        const d = document.getElementById('cartDrawer');
+        if (d && !d.classList.contains('open')) window.toggleCart();
+      }
+    });
   });
 })();

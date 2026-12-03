@@ -1,625 +1,420 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Produto — NIMARI</title>
-<link rel="icon" href="/favicon.ico">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;1,400&family=Cormorant+Garamond:wght@300;400;500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
-
-<!-- SEO dinâmico — preenchido via JS -->
-<meta name="description" id="metaDesc" content="NIMARI – Cosméticos e Moda Íntima">
-<meta property="og:title"       id="ogTitle"  content="NIMARI">
-<meta property="og:description" id="ogDesc"   content="NIMARI – Cosméticos e Moda Íntima">
-<meta property="og:image"       id="ogImage"  content="">
-<meta property="og:type" content="product">
-
-<style>
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-  :root {
-    --bg:        #FFFAF8;
-    --rose:      #EAD7D1;
-    --rose-dark: #D4B8B0;
-    --rose-deep: #C4A090;
-    --gold:      #C9A96E;
-    --ink:       #2D2D2D;
-    --ink-lt:    #6B6B6B;
-    --white:     #FFFFFF;
-    --ff-serif:  'Playfair Display', Georgia, serif;
-    --ff-elegant:'Cormorant Garamond', Georgia, serif;
-    --ff-sans:   'Jost', sans-serif;
-    --radius:    14px;
-  }
-
-  body {
-    font-family: var(--ff-sans);
-    background: var(--bg);
-    color: var(--ink);
-    min-height: 100vh;
-  }
-
-  /* ── HEADER ── */
-  .header {
-    position: sticky; top: 0; z-index: 100;
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0 40px;
-    height: 64px;
-    background: rgba(255,250,248,.92);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--rose);
-  }
-  .header-logo {
-    font-family: var(--ff-serif);
-    font-size: 22px;
-    font-weight: 400;
-    letter-spacing: 6px;
-    text-decoration: none;
-    color: var(--ink);
-    text-transform: uppercase;
-  }
-  .header-back {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 13px; color: var(--ink-lt);
-    text-decoration: none;
-    transition: color .2s;
-  }
-  .header-back:hover { color: var(--rose-deep); }
-  .header-back svg { width: 16px; height: 16px; }
-
-  /* ── LOADING ── */
-  .loading {
-    display: flex; align-items: center; justify-content: center;
-    min-height: 60vh;
-    font-family: var(--ff-elegant);
-    font-size: 20px;
-    color: var(--ink-lt);
-    letter-spacing: 2px;
-  }
-  .loading::after {
-    content: '';
-    display: inline-block;
-    width: 18px; height: 18px;
-    border: 2px solid var(--rose);
-    border-top-color: var(--rose-deep);
-    border-radius: 50%;
-    margin-left: 14px;
-    animation: spin .8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  /* ── PRODUTO LAYOUT ── */
-  .produto-wrap {
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 60px 24px 100px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 72px;
-    align-items: start;
-  }
-
-  /* ── IMAGEM ── */
-  .img-block { position: sticky; top: 84px; }
-
-  .img-main-wrap {
-    width: 100%;
-    aspect-ratio: 1;
-    border-radius: var(--radius);
-    overflow: hidden;
-    background: var(--rose);
-    position: relative;
-  }
-  .img-main {
-    width: 100%; height: 100%;
-    object-fit: cover;
-    transition: transform .5s cubic-bezier(.22,1,.36,1);
-  }
-  .img-main-wrap:hover .img-main { transform: scale(1.04); }
-
-  .badge {
-    position: absolute; top: 16px; left: 16px;
-    font-family: var(--ff-sans);
-    font-size: 11px; font-weight: 500;
-    letter-spacing: 1px; text-transform: uppercase;
-    padding: 4px 12px; border-radius: 20px;
-    background: var(--gold); color: var(--white);
-  }
-  .badge.novo   { background: var(--rose-deep); }
-  .badge.oferta { background: #b07070; }
-
-  /* ── INFO ── */
-  .info-block { padding-top: 8px; }
-
-  .cat-tag {
-    font-size: 11px; font-weight: 500;
-    letter-spacing: 2px; text-transform: uppercase;
-    color: var(--rose-deep);
-    margin-bottom: 14px;
-  }
-
-  .prod-name {
-    font-family: var(--ff-serif);
-    font-size: 36px; font-weight: 400;
-    line-height: 1.2;
-    color: var(--ink);
-    margin-bottom: 20px;
-  }
-
-  .price-row {
-    display: flex; align-items: baseline; gap: 12px;
-    margin-bottom: 24px;
-  }
-  .price-main {
-    font-family: var(--ff-elegant);
-    font-size: 34px; font-weight: 500;
-    color: var(--ink);
-  }
-  .price-old {
-    font-size: 18px;
-    color: var(--ink-lt);
-    text-decoration: line-through;
-  }
-  .price-installment {
-    font-size: 13px; color: var(--ink-lt);
-    margin-top: -16px; margin-bottom: 24px;
-  }
-
-  .divider { height: 1px; background: var(--rose); margin: 24px 0; }
-
-  .desc-title {
-    font-size: 12px; font-weight: 500;
-    letter-spacing: 2px; text-transform: uppercase;
-    color: var(--ink-lt); margin-bottom: 10px;
-  }
-  .desc-text {
-    font-family: var(--ff-elegant);
-    font-size: 18px; line-height: 1.75;
-    color: var(--ink-lt);
-    margin-bottom: 32px;
-  }
-
-  /* Qty + botões */
-  .qty-row {
-    display: flex; align-items: center; gap: 16px;
-    margin-bottom: 16px;
-  }
-  .qty-ctrl {
-    display: flex; align-items: center;
-    border: 1px solid var(--rose-dark);
-    border-radius: 8px; overflow: hidden;
-  }
-  .qty-btn {
-    width: 38px; height: 42px;
-    background: none; border: none; cursor: pointer;
-    font-size: 18px; color: var(--ink);
-    transition: background .15s;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .qty-btn:hover { background: var(--rose); }
-  .qty-num {
-    width: 44px; height: 42px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 15px; font-weight: 500;
-    border-left: 1px solid var(--rose); border-right: 1px solid var(--rose);
-    user-select: none;
-  }
-
-  .btn-cart {
-    flex: 1;
-    height: 50px;
-    background: var(--ink); color: var(--white);
-    border: none; border-radius: 10px;
-    font-family: var(--ff-sans);
-    font-size: 14px; font-weight: 500;
-    letter-spacing: .5px;
-    cursor: pointer;
-    transition: background .2s, transform .15s;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-  }
-  .btn-cart:hover  { background: #444; }
-  .btn-cart:active { transform: scale(.98); }
-
-  .btn-wpp {
-    width: 100%;
-    height: 48px;
-    background: none;
-    border: 1px solid #25d366; color: #25d366;
-    border-radius: 10px;
-    font-family: var(--ff-sans);
-    font-size: 13px; font-weight: 500;
-    cursor: pointer;
-    transition: background .2s;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-    text-decoration: none;
-    margin-top: 10px;
-  }
-  .btn-wpp:hover { background: #f0fff4; }
-
-  /* desejos */
-  .btn-wish {
-    width: 50px; height: 50px;
-    border: 1px solid var(--rose-dark);
-    border-radius: 10px;
-    background: none; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 20px;
-    transition: background .2s, border-color .2s;
-    flex-shrink: 0;
-  }
-  .btn-wish:hover, .btn-wish.active { background: var(--rose); border-color: var(--rose-deep); }
-
-  /* info badges */
-  .info-badges {
-    display: flex; gap: 10px; flex-wrap: wrap;
-    margin-top: 28px;
-  }
-  .info-badge {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 12px; color: var(--ink-lt);
-    background: var(--rose);
-    padding: 6px 14px; border-radius: 20px;
-  }
-
-  /* ── TOAST ── */
-  .toast {
-    position: fixed; bottom: 28px; left: 50%;
-    transform: translateX(-50%) translateY(80px);
-    background: var(--ink); color: var(--white);
-    padding: 12px 24px; border-radius: 30px;
-    font-size: 14px; font-weight: 500;
-    opacity: 0; pointer-events: none;
-    transition: transform .35s cubic-bezier(.22,1,.36,1), opacity .3s;
-    z-index: 999; white-space: nowrap;
-  }
-  .toast.show {
-    transform: translateX(-50%) translateY(0);
-    opacity: 1;
-  }
-
-  /* ── PRODUTOS RELACIONADOS ── */
-  .related { max-width: 1100px; margin: 0 auto; padding: 0 24px 80px; }
-  .related-title {
-    font-family: var(--ff-serif);
-    font-size: 26px; font-weight: 400;
-    margin-bottom: 28px;
-    padding-top: 40px;
-    border-top: 1px solid var(--rose);
-  }
-  .related-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 20px;
-  }
-  .related-card {
-    background: var(--white);
-    border-radius: var(--radius);
-    overflow: hidden;
-    border: 1px solid var(--rose);
-    cursor: pointer;
-    text-decoration: none;
-    transition: box-shadow .25s, transform .25s;
-    display: block;
-  }
-  .related-card:hover {
-    box-shadow: 0 8px 30px rgba(100,70,50,.1);
-    transform: translateY(-3px);
-  }
-  .related-img {
-    width: 100%; aspect-ratio: 1;
-    object-fit: cover;
-    background: var(--rose);
-  }
-  .related-info { padding: 14px 16px; }
-  .related-name {
-    font-size: 14px; font-weight: 500;
-    margin-bottom: 4px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .related-price { font-size: 14px; color: var(--ink-lt); }
-
-  /* ── ERRO ── */
-  .error-wrap {
-    text-align: center; padding: 100px 24px;
-  }
-  .error-wrap h2 {
-    font-family: var(--ff-serif); font-size: 28px;
-    margin-bottom: 12px;
-  }
-  .error-wrap p { color: var(--ink-lt); margin-bottom: 28px; }
-  .btn-home {
-    display: inline-block;
-    padding: 12px 28px;
-    background: var(--ink); color: var(--white);
-    border-radius: 10px; text-decoration: none;
-    font-size: 14px; font-weight: 500;
-  }
-
-  /* ── RESPONSIVO ── */
-  @media (max-width: 768px) {
-    .header { padding: 0 20px; }
-    .produto-wrap {
-      grid-template-columns: 1fr;
-      gap: 32px; padding: 32px 16px 80px;
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!--META-->
+  <link rel="icon" href="/favicon_io/favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@300;400;500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:#FFFAF8; --bg-soft:#FAF4F2; --rose:#EAD7D1; --rose-dark:#D4B8B0; --rose-deep:#C4A090;
+      --gold:#C9A96E; --ink:#2D2D2D; --ink-lt:#6B6B6B; --white:#fff; --line:rgba(212,184,176,.55);
+      --ff-serif:'Playfair Display',Georgia,serif; --ff-sans:'Jost',system-ui,sans-serif;
+      --ease:cubic-bezier(.22,1,.36,1);
     }
-    .img-block { position: static; }
-    .prod-name { font-size: 28px; }
-  }
-</style>
+    html { scroll-behavior: smooth; }
+    body { font-family: var(--ff-sans); background: var(--bg); color: var(--ink); line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    img { max-width: 100%; display: block; }
+    a { color: inherit; }
+    button { font-family: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+    /* topo */
+    .hd { position: sticky; top: 0; z-index: 50; background: rgba(255,250,248,.92); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+    .hd-in { max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .logo { font-family: var(--ff-serif); font-size: 1.4rem; letter-spacing: .36em; text-decoration: none; font-weight: 500; }
+    .hd-links { display: flex; align-items: center; gap: 18px; }
+    .hd-links a { text-decoration: none; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 500; color: var(--ink-lt); }
+    .hd-links a:hover { color: var(--ink); }
+    .bag { position: relative; display: inline-flex; align-items: center; gap: 8px; color: var(--ink) !important; }
+    .bag svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .bag-n { position: absolute; top: -8px; right: -10px; min-width: 18px; height: 18px; border-radius: 999px; background: var(--ink); color: #fff; font-size: .66rem; display: none; align-items: center; justify-content: center; padding: 0 5px; font-weight: 600; letter-spacing: 0; }
+
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 20px 120px; }
+    .crumbs { font-size: .76rem; color: var(--ink-lt); margin-bottom: 20px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .crumbs a { text-decoration: none; } .crumbs a:hover { color: var(--ink); text-decoration: underline; }
+
+    .prod { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 48px; align-items: start; }
+
+    /* galeria */
+    .gal { position: sticky; top: 84px; }
+    .gal-main { position: relative; aspect-ratio: 1/1; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; touch-action: pan-y; }
+    .gal-main img { width: 100%; height: 100%; object-fit: cover; transition: opacity .25s; }
+    .gal-main.soldout img { filter: grayscale(.85); opacity: .65; }
+    .gal-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.9); box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 1.2rem; display: none; align-items: center; justify-content: center; }
+    .gal-nav.prev { left: 10px; } .gal-nav.next { right: 10px; }
+    .gal-main:hover .gal-nav.on { display: flex; }
+    .badge { position: absolute; top: 12px; left: 12px; z-index: 2; background: var(--rose-deep); color: #fff; font-size: .66rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; padding: 5px 12px; border-radius: 999px; }
+    .badge.oferta { background: #B85C5C; } .badge.vendido { background: var(--gold); } .badge.esgotado { background: #555; }
+    .thumbs { display: flex; gap: 10px; margin-top: 12px; overflow-x: auto; padding-bottom: 4px; }
+    .thumbs button { flex: 0 0 72px; height: 72px; padding: 0; border: 2px solid transparent; border-radius: 4px; overflow: hidden; background: #fff; opacity: .65; transition: opacity .2s, border-color .2s; }
+    .thumbs button.on { border-color: var(--ink); opacity: 1; }
+    .thumbs img { width: 100%; height: 100%; object-fit: cover; }
+    .dots { display: none; justify-content: center; gap: 6px; margin-top: 10px; }
+    .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--rose-dark); } .dots i.on { background: var(--ink); }
+
+    /* informações */
+    .cat { font-size: .68rem; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--rose-deep); }
+    h1 { font-family: var(--ff-serif); font-weight: 500; font-size: clamp(1.6rem, 3.2vw, 2.3rem); line-height: 1.2; margin: 8px 0 14px; }
+    .price-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 6px; }
+    .price { font-size: 1.9rem; font-weight: 500; }
+    .price-old { text-decoration: line-through; color: var(--ink-lt); font-size: 1.05rem; }
+    .off { background: #B85C5C; color: #fff; font-size: .7rem; font-weight: 600; padding: 3px 9px; border-radius: 999px; letter-spacing: .04em; }
+    .sku { font-size: .74rem; color: var(--ink-lt); margin-bottom: 20px; }
+
+    .var-group { margin: 18px 0; }
+    .var-label { display: block; font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 9px; }
+    .var-label b { font-weight: 400; color: var(--ink-lt); letter-spacing: 0; text-transform: none; margin-left: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { min-width: 48px; padding: 10px 16px; background: #fff; border: 1.5px solid var(--rose-dark); border-radius: 4px; font-size: .88rem; font-weight: 500; color: var(--ink); transition: all .2s; }
+    .chip:hover:not(:disabled) { border-color: var(--ink); }
+    .chip.sel { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .chip:disabled { opacity: .4; text-decoration: line-through; cursor: not-allowed; }
+    .hint { min-height: 22px; font-size: .84rem; color: var(--ink-lt); margin: 4px 0 0; }
+    .hint.warn { color: #B85C5C; font-weight: 500; }
+
+    .qty-row { display: flex; align-items: center; gap: 16px; margin: 18px 0 6px; }
+    .qty { display: inline-flex; align-items: center; border: 1.5px solid var(--rose-dark); border-radius: 4px; background: #fff; }
+    .qty button { width: 40px; height: 44px; border: none; background: none; font-size: 1.2rem; }
+    .qty span { min-width: 34px; text-align: center; font-weight: 500; }
+
+    .actions { display: grid; gap: 10px; margin-top: 18px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 16px 20px; border: 1.5px solid var(--ink); border-radius: 4px; font-size: .8rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; text-decoration: none; transition: all .25s; }
+    .btn.primary { background: var(--ink); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: var(--rose-deep); border-color: var(--rose-deep); }
+    .btn.ghost { background: transparent; color: var(--ink); }
+    .btn.ghost:hover { background: var(--rose); }
+    .btn.wpp { background: #1f9d55; border-color: #1f9d55; color: #fff; }
+    .btn.wpp:hover { background: #178045; border-color: #178045; }
+    .btn:disabled { background: #cfc8c6; border-color: #cfc8c6; color: #fff; cursor: not-allowed; }
+    .btn svg { width: 18px; height: 18px; fill: currentColor; }
+
+    .share { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .share h2, .sec-h { font-size: .72rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; }
+    .share-row { display: flex; flex-wrap: wrap; gap: 10px; }
+    .sh { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid var(--rose-dark); border-radius: 999px; background: #fff; font-size: .82rem; font-weight: 500; text-decoration: none; transition: all .2s; }
+    .sh:hover { border-color: var(--ink); background: var(--bg-soft); }
+    .sh svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .sh.w svg { fill: #1f9d55; stroke: none; }
+
+    .desc { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .desc p { color: var(--ink-lt); font-size: .95rem; white-space: pre-line; }
+    .facts { margin-top: 16px; display: grid; gap: 6px; font-size: .86rem; color: var(--ink-lt); }
+    .facts b { color: var(--ink); font-weight: 500; }
+
+    /* relacionados */
+    .rel { margin-top: 70px; }
+    .rel h2 { font-family: var(--ff-serif); font-weight: 500; font-size: 1.5rem; margin-bottom: 20px; }
+    .rel-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+    .rc { text-decoration: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .3s, transform .3s; }
+    .rc:hover { box-shadow: 0 14px 34px rgba(180,140,130,.2); transform: translateY(-3px); }
+    .rc .im { aspect-ratio: 1/1; background: var(--bg-soft); }
+    .rc .im img { width: 100%; height: 100%; object-fit: cover; }
+    .rc.soldout .im img { filter: grayscale(.85); opacity: .65; }
+    .rc .tx { padding: 12px 14px 16px; }
+    .rc .tx p { font-family: var(--ff-serif); font-size: .92rem; line-height: 1.3; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .rc .tx strong { font-weight: 500; } .rc .tx s { color: var(--ink-lt); font-size: .8rem; margin-left: 6px; }
+
+    footer { text-align: center; padding: 30px 20px 120px; color: var(--ink-lt); font-size: .78rem; border-top: 1px solid var(--line); }
+    footer a { color: var(--ink); }
+
+    /* barra fixa no celular */
+    .sticky { display: none; }
+    .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(90px); background: var(--ink); color: #fff; padding: 13px 22px; border-radius: 999px; font-size: .86rem; display: flex; gap: 14px; align-items: center; opacity: 0; transition: transform .35s var(--ease), opacity .3s; z-index: 90; max-width: calc(100vw - 32px); }
+    .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+    .toast a { color: var(--gold); font-weight: 600; text-decoration: none; white-space: nowrap; }
+
+    /* zoom */
+    .lb { position: fixed; inset: 0; background: rgba(20,16,16,.92); z-index: 100; display: none; align-items: center; justify-content: center; padding: 20px; }
+    .lb.on { display: flex; }
+    .lb img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; }
+    .lb button { position: absolute; top: 16px; right: 20px; background: none; border: none; color: #fff; font-size: 2rem; }
+
+    @media (max-width: 860px) {
+      .prod { grid-template-columns: 1fr; gap: 24px; }
+      .gal { position: static; }
+      .gal-main { border-radius: 0; margin: 0 -20px; border-left: none; border-right: none; aspect-ratio: 1/1; }
+      .thumbs { display: none; } .dots { display: flex; }
+      .gal-nav { display: none !important; }
+      .rel-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .hd-links .lk { display: none; }
+      .sticky { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: rgba(255,250,248,.97); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); gap: 14px; align-items: center; }
+      .sticky .sp { flex: 1; min-width: 0; line-height: 1.2; }
+      .sticky .sp small { display: block; font-size: .7rem; color: var(--ink-lt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sticky .sp strong { font-size: 1.15rem; font-weight: 500; }
+      .sticky .btn { width: auto; flex: 1.2; padding: 14px 12px; font-size: .72rem; letter-spacing: .08em; white-space: nowrap; }
+      .toast { bottom: 90px; }
+    }
+  </style>
+  <!--DATA-->
 </head>
 <body>
-
-<!-- HEADER -->
-<header class="header">
-  <a class="header-back" href="/">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="15 18 9 12 15 6"></polyline>
-    </svg>
-    Voltar
-  </a>
-  <a class="header-logo" href="/">NIMARI</a>
-  <div style="width:60px"></div><!-- espacador -->
+<header class="hd">
+  <div class="hd-in">
+    <a class="logo" href="/">NIMARI</a>
+    <nav class="hd-links">
+      <a class="lk" href="/#produtos">Todos os produtos</a>
+      <a class="bag" href="/?sacola=1" aria-label="Abrir sacola">
+        <svg viewBox="0 0 24 24"><path d="M6 7h12l1 13H5L6 7z"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/></svg>
+        <span class="bag-n" id="bagN">0</span>
+      </a>
+    </nav>
+  </div>
 </header>
 
-<!-- CONTEÚDO DINÂMICO -->
-<div id="pageContent">
-  <div class="loading">Carregando produto</div>
-</div>
+<main class="wrap" id="app">
+  <noscript><p>Ative o JavaScript para ver este produto ou <a href="/">volte à vitrine</a>.</p></noscript>
+</main>
 
-<!-- TOAST -->
+<div class="sticky" id="sticky"></div>
+<footer>© NIMARI · Cosméticos &amp; Moda Íntima · <a href="/">Voltar à vitrine</a></footer>
 <div class="toast" id="toast"></div>
+<div class="lb" id="lb" onclick="fecharZoom()"><button type="button" aria-label="Fechar">×</button><img id="lbImg" alt=""></div>
 
 <script>
-  // ── Utilitários ──────────────────────────────────────────
-  const IMG_DEFAULT = 'https://uiickpwlwsayewcukiog.supabase.co/storage/v1/object/public/Produtos/Produtos/Id_Nimari.jpeg';
-
-  function sanitize(str) {
-    const d = document.createElement('div');
-    d.textContent = str || '';
-    return d.innerHTML;
-  }
-
-  function showToast(msg, dur = 2800) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    setTimeout(() => t.classList.remove('show'), dur);
-  }
-
-  function formatBRL(val) {
-    return Number(val).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-  }
-
-  // ── Carrinho (sincronizado com index.html via localStorage) ──
-  function getCart() {
-    try { return JSON.parse(localStorage.getItem('nimari_cart') || '[]'); } catch { return []; }
-  }
-  function saveCart(cart) {
-    localStorage.setItem('nimari_cart', JSON.stringify(cart));
-  }
-  function addToCartLocal(produto, qty) {
-    const cart = getCart();
-    const existing = cart.find(i => i.uid === produto.uid);
-    if (existing) {
-      existing.qty += qty;
-    } else {
-      cart.push({
-        uid:      produto.uid,
-        name:     produto.name,
-        desc:     produto.descricao || '',
-        price:    'R$ ' + formatBRL(produto.price),
-        priceRaw: Number(produto.price),
-        img:      produto.img || IMG_DEFAULT,
-        qty,
-      });
-    }
-    saveCart(cart);
-    showToast(`✓ ${produto.name} adicionado ao carrinho`);
-  }
-
-  // Lista de desejos
-  function getWishlist() {
-    try { return JSON.parse(localStorage.getItem('nimari_wishlist') || '[]'); } catch { return []; }
-  }
-  function toggleWishlist(uid, btn) {
-    let w = getWishlist();
-    if (w.includes(uid)) {
-      w = w.filter(i => i !== uid);
-      btn.classList.remove('active');
-      btn.title = 'Adicionar à lista de desejos';
-      showToast('Removido dos desejos');
-    } else {
-      w.push(uid);
-      btn.classList.add('active');
-      btn.title = 'Remover dos desejos';
-      showToast('♡ Adicionado aos desejos');
-    }
-    localStorage.setItem('nimari_wishlist', JSON.stringify(w));
-  }
-
-  // Qty control
-  let qty = 1;
-  function changeQty(delta) {
-    qty = Math.max(1, qty + delta);
-    document.getElementById('qtyNum').textContent = qty;
-  }
-
-  // ── Pegar UID da URL (/produto/UID) ──────────────────────
-  function getUidFromUrl() {
-    const parts = window.location.pathname.split('/').filter(Boolean);
-    return parts[parts.length - 1] || null;
-  }
-
-  // ── Labels de categoria ───────────────────────────────────
-  const subLabels = {
-    pele:'Cuidados com a Pele', cabelo:'Cabelo', maquiagem:'Maquiagem',
-    perfume:'Perfumaria', corpo:'Corpo', conjunto:'Conjunto',
-    calcinha:'Calcinha', soutien:'Soutien', camisola:'Camisola',
-    robe:'Robe', pijama:'Pijama', kit:'Kit Especial',
+(function () {
+  const DADOS = JSON.parse(document.getElementById('dadosProduto').textContent);
+  const P = DADOS.produto, REL = DADOS.relacionados || [], URL_PAGINA = DADOS.produto.url;
+  const FALLBACK = '/favicon_io/android-chrome-512x512.png';
+  const CART_KEY = 'nimari_cart_v1';
+  const LOW = 3;
+  const TAM_ORDEM = ['PP', 'P', 'M', 'G', 'GG', 'Único'];
+  const SUB = {
+    'pele':'Cuidados com a Pele','cabelo':'Cuidados com o Cabelo','perf-fem':'Perfumaria Feminina','perf-masc':'Perfumaria Masculina',
+    'infantil-cosm':'Infantil','outros-cosm':'Outros','intima-fem':'Moda Íntima Feminina','intima-inf':'Moda Íntima Infantil',
+    'sutia':'Sutiã','calcinha':'Calcinha','outros-conf':'Outros','kit-presente':'Kit Presente'
   };
+  const CAT = { cosmeticos: 'Cosméticos', confeccao: 'Confecção', kit: 'Kit' };
+  const BADGE = { novo: 'Novo', oferta: 'Oferta', vendido: 'Mais vendido', esgotado: 'Esgotado' };
 
-  // ── Renderiza página ──────────────────────────────────────
-  function renderPage(p, related) {
-    const catLabel   = subLabels[p.sub] || p.cat || '';
-    const imgSrc     = p.img || IMG_DEFAULT;
-    const wppNum     = (p.wpp || '5598985631126').replace(/\D/g,'');
-    const priceFormatted = formatBRL(p.price);
-    const wishlist   = getWishlist();
-    const isWished   = wishlist.includes(p.uid);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const brl = (n) => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+  const disp = (v) => v.estoque === null || v.estoque === undefined || Number(v.estoque) > 0;
+  const lab = (t, c) => [t, c].filter(Boolean).join(', ');
+  const cartKey = (id, t, c) => `${id}|${t || ''}|${String(c || '').toLowerCase()}`;
 
-    let badgeHtml = '';
-    if (p.badge === 'vendido') badgeHtml = '<span class="badge">Mais Vendido</span>';
-    if (p.badge === 'novo')    badgeHtml = '<span class="badge novo">Novo</span>';
-    if (p.badge === 'oferta')  badgeHtml = '<span class="badge oferta">Oferta</span>';
+  const imgs = (P.imagens && P.imagens.length ? P.imagens : (P.imagem ? [P.imagem] : [])).filter(Boolean);
+  if (P.imagem && !imgs.includes(P.imagem)) imgs.unshift(P.imagem);
+  const S = { img: 0, tam: '', cor: '', qty: 1 };
+  const vs = P.variacoes || [];
+  const tams = [...new Set(vs.map((v) => v.tamanho).filter(Boolean))].sort((a, b) => TAM_ORDEM.indexOf(a) - TAM_ORDEM.indexOf(b));
+  const cores = [...new Set(vs.map((v) => v.cor).filter(Boolean))];
+  if (tams.length === 1) S.tam = tams[0];
+  if (cores.length === 1) S.cor = cores[0];
 
-    const priceOldHtml = p.price_old
-      ? `<span class="price-old">R$ ${formatBRL(p.price_old)}</span>` : '';
+  const linkAbs = location.origin + URL_PAGINA;
+  const oldNum = P.precoAntigo && P.precoAntigo > P.preco ? P.precoAntigo : 0;
+  const pct = oldNum ? Math.round((1 - P.preco / oldNum) * 100) : 0;
+  const bk = P.esgotado ? 'esgotado' : (BADGE[P.badge] ? P.badge : '');
+  const wppLoja = (P.wpp || DADOS.wppLoja || '5598985631126').replace(/\D/g, '');
 
-    // Parcelas (3x sem juros se > R$30)
-    const installment = p.price > 30
-      ? `<p class="price-installment">ou 3× de R$ ${formatBRL(p.price / 3)} sem juros</p>` : '';
-
-    // SEO dinâmico
-    document.title = `${p.name} — NIMARI`;
-    document.getElementById('metaDesc').content = p.descricao || `${p.name} – NIMARI`;
-    document.getElementById('ogTitle').content  = `${p.name} — NIMARI`;
-    document.getElementById('ogDesc').content   = p.descricao || '';
-    document.getElementById('ogImage').content  = imgSrc;
-
-    // Relacionados
-    const relatedHtml = related.length ? `
-      <section class="related">
-        <h2 class="related-title">Você também pode gostar</h2>
-        <div class="related-grid">
-          ${related.map(r => `
-            <a class="related-card" href="/produto/${r.uid}">
-              <img class="related-img" src="${r.img || IMG_DEFAULT}"
-                   alt="${sanitize(r.name)}"
-                   onerror="this.src='${IMG_DEFAULT}'">
-              <div class="related-info">
-                <div class="related-name">${sanitize(r.name)}</div>
-                <div class="related-price">R$ ${formatBRL(r.price)}</div>
-              </div>
-            </a>`).join('')}
-        </div>
-      </section>` : '';
-
-    const wppMsg = encodeURIComponent(
-      `Olá! Tenho interesse no produto: *${p.name}*\nR$ ${priceFormatted}\nhttps://nimari.com.br/produto/${p.uid}`
-    );
-
-    document.getElementById('pageContent').innerHTML = `
-      <main class="produto-wrap">
-
-        <!-- IMAGEM -->
-        <div class="img-block">
-          <div class="img-main-wrap">
-            ${badgeHtml}
-            <img class="img-main" id="imgMain"
-                 src="${imgSrc}"
-                 alt="${sanitize(p.name)}"
-                 onerror="this.src='${IMG_DEFAULT}'">
-          </div>
-        </div>
-
-        <!-- INFO -->
-        <div class="info-block">
-          <p class="cat-tag">${sanitize(catLabel)}</p>
-          <h1 class="prod-name">${sanitize(p.name)}</h1>
-
-          <div class="price-row">
-            <span class="price-main">R$ ${priceFormatted}</span>
-            ${priceOldHtml}
-          </div>
-          ${installment}
-
-          <div class="divider"></div>
-
-          ${p.descricao ? `
-            <p class="desc-title">Descrição</p>
-            <p class="desc-text">${sanitize(p.descricao)}</p>
-          ` : ''}
-
-          <!-- Qty + Carrinho -->
-          <div class="qty-row">
-            <div class="qty-ctrl">
-              <button class="qty-btn" onclick="changeQty(-1)" aria-label="Diminuir">−</button>
-              <div class="qty-num" id="qtyNum">1</div>
-              <button class="qty-btn" onclick="changeQty(1)"  aria-label="Aumentar">+</button>
-            </div>
-            <button class="btn-cart" onclick="addToCartLocal(${JSON.stringify(p).replace(/</g,'\\u003c')}, qty)">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/>
-                <path d="M1 1h4l2.68 13.39a2 2 0 001.99 1.61h9.72a2 2 0 001.98-1.61L23 6H6"/>
-              </svg>
-              Adicionar ao carrinho
-            </button>
-            <button class="btn-wish ${isWished ? 'active' : ''}"
-                    id="wishBtn"
-                    onclick="toggleWishlist('${p.uid}', this)"
-                    title="${isWished ? 'Remover dos desejos' : 'Adicionar à lista de desejos'}">
-              ${isWished ? '♥' : '♡'}
-            </button>
-          </div>
-
-          <!-- WhatsApp direto -->
-          <a class="btn-wpp"
-             href="https://wa.me/${wppNum}?text=${wppMsg}"
-             target="_blank" rel="noopener">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="#25d366">
-              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
-            </svg>
-            Comprar pelo WhatsApp
-          </a>
-
-          <!-- Selos de confiança -->
-          <div class="info-badges">
-            <div class="info-badge">🔒 Pagamento seguro</div>
-            <div class="info-badge">🚚 Entrega para todo o Brasil</div>
-            <div class="info-badge">↩️ Troca garantida</div>
-          </div>
-        </div>
-
-      </main>
-
-      ${relatedHtml}
-    `;
+  function varSel() {
+    if (!vs.length) return null;
+    if ((tams.length && !S.tam) || (cores.length && !S.cor)) return null;
+    return vs.find((v) => (v.tamanho || '') === (tams.length ? S.tam : '') && same(v.cor, cores.length ? S.cor : '')) || null;
   }
-
-  function renderError() {
-    document.getElementById('pageContent').innerHTML = `
-      <div class="error-wrap">
-        <h2>Produto não encontrado</h2>
-        <p>Este produto pode ter sido removido ou o link está incorreto.</p>
-        <a class="btn-home" href="/">Ver todos os produtos</a>
-      </div>`;
+  const okTam = (t) => vs.some((v) => v.tamanho === t && (!S.cor || same(v.cor, S.cor)) && disp(v));
+  const okCor = (c) => vs.some((v) => same(v.cor, c) && (!S.tam || v.tamanho === S.tam) && disp(v));
+  function limite() {
+    const v = varSel();
+    if (vs.length) return v ? (v.estoque === undefined ? null : v.estoque) : null;
+    return P.estoque;
   }
-
-  // ── Bootstrap ─────────────────────────────────────────────
-  (async function init() {
-    const uid = getUidFromUrl();
-    if (!uid) { renderError(); return; }
-
-    try {
-      // Busca todos os produtos (já existe no backend)
-      const res  = await fetch('/api/produtos');
-      const all  = await res.json();
-
-      const produto = all.find(p => p.uid === uid);
-      if (!produto) { renderError(); return; }
-
-      // Relacionados: mesma categoria, exceto ele mesmo, máx 4
-      const related = all
-        .filter(p => p.uid !== uid && p.cat === produto.cat)
-        .slice(0, 4);
-
-      renderPage(produto, related);
-    } catch (err) {
-      console.error(err);
-      renderError();
+  // estado: pronto | falta | esgotado
+  function estado() {
+    if (P.esgotado) return { ok: false, dica: 'Produto esgotado no momento.', warn: true };
+    if (!vs.length) {
+      if (P.estoque !== null && P.estoque <= LOW) return { ok: true, dica: P.estoque === 1 ? 'Última unidade!' : `Últimas ${P.estoque} unidades.`, warn: true };
+      return { ok: true, dica: '' };
     }
-  })();
+    const v = varSel();
+    const faltam = [];
+    if (tams.length && !S.tam) faltam.push('o tamanho');
+    if (cores.length && !S.cor) faltam.push('a cor');
+    if (!v) return { ok: false, dica: faltam.length ? `Escolha ${faltam.join(' e ')} para continuar.` : 'Combinação indisponível.', warn: false };
+    if (!disp(v)) return { ok: false, dica: 'Essa opção está esgotada.', warn: true };
+    if (v.estoque !== null && v.estoque !== undefined && Number(v.estoque) <= LOW) return { ok: true, dica: Number(v.estoque) === 1 ? 'Última unidade desta opção!' : `Restam ${v.estoque} unidades desta opção.`, warn: true };
+    return { ok: true, dica: '' };
+  }
+
+  function chips(kind, lista, okFn, sel) {
+    return lista.map((x) => `<button type="button" class="chip ${sel(x) ? 'sel' : ''}" data-k="${kind}" data-v="${esc(x)}" ${okFn(x) ? '' : 'disabled'}>${esc(x)}</button>`).join('');
+  }
+
+  const ICO_WPP = '<svg viewBox="0 0 24 24"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 14.9L2 22l5.25-1.5A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.2 15l-.3-.18-3.1.9.92-3-.2-.32A8.1 8.1 0 0 1 12.04 3.8zm-3 3.9c-.2 0-.5.07-.77.37s-1 1-1 2.4 1.02 2.8 1.17 3c.14.2 2 3.2 4.9 4.37 2.4.95 2.9.76 3.4.7.52-.05 1.7-.7 1.9-1.37.24-.68.24-1.26.17-1.38-.07-.12-.26-.2-.55-.34-.3-.15-1.7-.84-1.97-.94-.26-.1-.46-.15-.65.15-.2.3-.74.94-.9 1.13-.17.2-.34.22-.63.07-.3-.15-1.23-.45-2.34-1.44-.87-.77-1.45-1.72-1.62-2-.17-.3-.02-.46.13-.6.13-.13.3-.34.43-.5.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.65-1.57-.9-2.14-.2-.5-.45-.5-.65-.5z"/></svg>';
+
+  function render() {
+    const est = estado();
+    const gal = imgs.length ? imgs : [FALLBACK];
+    const catTxt = SUB[P.subcategoria] || CAT[P.categoria] || '';
+    const compartilhaMsg = `${P.nome} — ${brl(P.preco)}\n${linkAbs}`;
+    $('app').innerHTML = `
+      <nav class="crumbs"><a href="/">Início</a> › <a href="/#produtos">${esc(CAT[P.categoria] || 'Produtos')}</a> › <span>${esc(P.nome)}</span></nav>
+      <div class="prod">
+        <div class="gal">
+          <div class="gal-main ${P.esgotado ? 'soldout' : ''}" id="galMain">
+            ${bk ? `<span class="badge ${bk}">${BADGE[bk]}</span>` : ''}
+            <img id="galImg" src="${esc(gal[S.img])}" alt="${esc(P.nome)}" onerror="this.onerror=null;this.src='${FALLBACK}'">
+            <button type="button" class="gal-nav prev ${gal.length > 1 ? 'on' : ''}" aria-label="Foto anterior" data-nav="-1">‹</button>
+            <button type="button" class="gal-nav next ${gal.length > 1 ? 'on' : ''}" aria-label="Próxima foto" data-nav="1">›</button>
+          </div>
+          ${gal.length > 1 ? `<div class="thumbs">${gal.map((u, i) => `<button type="button" class="${i === S.img ? 'on' : ''}" data-th="${i}" aria-label="Foto ${i + 1}"><img src="${esc(u)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK}'"></button>`).join('')}</div>
+          <div class="dots">${gal.map((_, i) => `<i class="${i === S.img ? 'on' : ''}"></i>`).join('')}</div>` : ''}
+        </div>
+
+        <div class="info">
+          <span class="cat">${esc(catTxt)}</span>
+          <h1>${esc(P.nome)}</h1>
+          <div class="price-row">
+            <span class="price">${brl(P.preco)}</span>
+            ${oldNum ? `<span class="price-old">${brl(oldNum)}</span><span class="off">-${pct}%</span>` : ''}
+          </div>
+          <p class="sku">Código ${esc(P.sku)}</p>
+
+          ${tams.length ? `<div class="var-group"><span class="var-label">Tamanho${S.tam ? `<b>${esc(S.tam)}</b>` : ''}</span><div class="chips">${chips('tam', tams, okTam, (t) => S.tam === t)}</div></div>` : ''}
+          ${cores.length ? `<div class="var-group"><span class="var-label">Cor${S.cor ? `<b>${esc(S.cor)}</b>` : ''}</span><div class="chips">${chips('cor', cores, okCor, (c) => !!S.cor && same(S.cor, c))}</div></div>` : ''}
+          <p class="hint ${est.warn ? 'warn' : ''}">${esc(est.dica)}</p>
+
+          ${P.esgotado ? '' : `<div class="qty-row"><span class="var-label" style="margin:0">Quantidade</span>
+            <div class="qty"><button type="button" data-q="-1" aria-label="Diminuir">−</button><span id="qtyN">${S.qty}</span><button type="button" data-q="1" aria-label="Aumentar">+</button></div></div>`}
+
+          <div class="actions">
+            ${P.esgotado
+              ? `<a class="btn wpp" href="${wppAvise()}" target="_blank" rel="noopener">${ICO_WPP} Avise-me quando chegar</a>`
+              : `<button type="button" class="btn primary" id="btnAdd" ${est.ok ? '' : 'disabled'}>Adicionar à sacola</button>
+                 <button type="button" class="btn ghost" id="btnBuy" ${est.ok ? '' : 'disabled'}>Comprar agora</button>
+                 <a class="btn wpp" id="btnWpp" href="${wppPedir()}" target="_blank" rel="noopener">${ICO_WPP} Tirar dúvidas no WhatsApp</a>`}
+          </div>
+
+          <div class="share">
+            <h2>Compartilhar</h2>
+            <div class="share-row">
+              <a class="sh w" href="https://wa.me/?text=${encodeURIComponent(compartilhaMsg)}" target="_blank" rel="noopener">${ICO_WPP.replace('<svg', '<svg').replace(/^/, '')} WhatsApp</a>
+              <button type="button" class="sh" id="btnCopy"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg> Copiar link</button>
+              ${navigator.share ? '<button type="button" class="sh" id="btnNative"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg> Mais opções</button>' : ''}
+            </div>
+          </div>
+
+          <div class="desc">
+            <h2 class="sec-h">Sobre o produto</h2>
+            <p>${esc(P.descricao || 'Produto selecionado pela NIMARI.')}</p>
+            <div class="facts">
+              ${P.marca ? `<span><b>Marca:</b> ${esc(P.marca)}</span>` : ''}
+              <span><b>Categoria:</b> ${esc(catTxt || CAT[P.categoria] || '')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${REL.length ? `<section class="rel"><h2>Você também pode gostar</h2><div class="rel-grid">${REL.slice(0, 4).map((r) => `
+        <a class="rc ${r.esgotado ? 'soldout' : ''}" href="${esc(r.url)}"><div class="im"><img src="${esc(r.imagem || FALLBACK)}" alt="${esc(r.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK}'"></div>
+        <div class="tx"><p>${esc(r.nome)}</p><strong>${brl(r.preco)}</strong>${r.precoAntigo > r.preco ? `<s>${brl(r.precoAntigo)}</s>` : ''}</div></a>`).join('')}</div></section>` : ''}`;
+
+    $('sticky').innerHTML = P.esgotado ? '' : `<div class="sp"><small>${esc(P.nome)}</small><strong>${brl(P.preco)}</strong></div><button type="button" class="btn primary" id="btnAdd2" ${est.ok ? '' : 'disabled'}>${est.ok || !vs.length ? 'Adicionar à sacola' : 'Escolha a opção'}</button>`;
+    ligar();
+  }
+
+  function wppPedir() {
+    const l = lab(S.tam, S.cor);
+    const t = `Olá! Tenho interesse neste produto da NIMARI:\n*${P.nome}*${l ? ` (${l})` : ''} — ${brl(P.preco)}\n${linkAbs}`;
+    return `https://wa.me/${wppLoja}?text=${encodeURIComponent(t)}`;
+  }
+  function wppAvise() {
+    return `https://wa.me/${wppLoja}?text=${encodeURIComponent(`Olá! Gostaria de saber quando "${P.nome}" estará disponível.\n${linkAbs}`)}`;
+  }
+
+  /* ── sacola (mesma do site: localStorage) ── */
+  function lerSacola() { try { const c = JSON.parse(localStorage.getItem(CART_KEY) || '[]'); return Array.isArray(c) ? c : []; } catch (_) { return []; } }
+  function contarSacola() {
+    const n = lerSacola().reduce((a, i) => a + (Number(i.qty) || 1), 0);
+    const b = $('bagN'); b.textContent = n; b.style.display = n ? 'flex' : 'none';
+  }
+  function adicionar() {
+    const est = estado();
+    if (!est.ok) { toast(est.dica || 'Escolha as opções do produto.'); return false; }
+    const v = varSel();
+    const tam = v ? v.tamanho || '' : '', cor = v ? v.cor || '' : '';
+    const lim = v ? (v.estoque === undefined ? null : v.estoque) : P.estoque;
+    const cart = lerSacola();
+    const key = cartKey(P.id, tam, cor);
+    const ex = cart.find((i) => (i.key || cartKey(i.id, i.tamanho, i.cor)) === key);
+    const total = (ex ? ex.qty : 0) + S.qty;
+    if (lim !== null && lim !== undefined && total > lim) { toast(`Só temos ${lim} unidade(s) em estoque.`); return false; }
+    if (ex) { ex.qty = total; ex.estoque = lim ?? null; }
+    else cart.push({ key, id: P.id, nome: P.nome, tamanho: tam, cor, preco: P.preco, imagem: P.imagem || FALLBACK, estoque: lim ?? null, qty: S.qty });
+    try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (_) { toast('Não foi possível salvar a sacola neste navegador.'); return false; }
+    contarSacola();
+    return true;
+  }
+
+  let tt;
+  function toast(msg, link) {
+    const t = $('toast');
+    t.innerHTML = `<span>${esc(msg)}</span>${link ? `<a href="${link[1]}">${esc(link[0])}</a>` : ''}`;
+    t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 3800);
+  }
+
+  function irFoto(i) {
+    const g = imgs.length ? imgs : [FALLBACK];
+    S.img = (i + g.length) % g.length;
+    $('galImg').src = g[S.img];
+    document.querySelectorAll('[data-th]').forEach((b) => b.classList.toggle('on', Number(b.dataset.th) === S.img));
+    document.querySelectorAll('.dots i').forEach((d, k) => d.classList.toggle('on', k === S.img));
+  }
+  window.fecharZoom = () => $('lb').classList.remove('on');
+
+  function ligar() {
+    document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
+      const { k, v } = b.dataset;
+      if (k === 'tam') S.tam = S.tam === v ? '' : v; else S.cor = S.cor && same(S.cor, v) ? '' : v;
+      const lim = limite(); if (lim !== null && S.qty > lim) S.qty = Math.max(lim, 1);
+      render();
+    }));
+    document.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => {
+      const lim = limite(); const n = S.qty + Number(b.dataset.q);
+      if (n < 1) return;
+      if (lim !== null && lim !== undefined && n > lim) { toast(`Só temos ${lim} unidade(s) em estoque.`); return; }
+      if (n > 20) return;
+      S.qty = n; $('qtyN').textContent = n;
+    }));
+    document.querySelectorAll('[data-th]').forEach((b) => b.addEventListener('click', () => irFoto(Number(b.dataset.th))));
+    document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); irFoto(S.img + Number(b.dataset.nav)); }));
+    const gm = $('galMain');
+    gm.addEventListener('click', () => { $('lbImg').src = $('galImg').src; $('lb').classList.add('on'); });
+    let x0 = null;
+    gm.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+    gm.addEventListener('touchend', (e) => {
+      if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 40) irFoto(S.img + (dx < 0 ? 1 : -1));
+    });
+    const add = () => { if (adicionar()) toast('Adicionado à sacola!', ['Ver sacola', '/?sacola=1']); };
+    $('btnAdd')?.addEventListener('click', add);
+    $('btnAdd2')?.addEventListener('click', () => { if (!estado().ok) { window.scrollTo({ top: document.querySelector('.info').offsetTop - 70, behavior: 'smooth' }); toast(estado().dica); return; } add(); });
+    $('btnBuy')?.addEventListener('click', () => { if (adicionar()) location.href = '/?sacola=1'; });
+    $('btnWpp')?.addEventListener('click', function () { this.href = wppPedir(); });
+    $('btnCopy')?.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(linkAbs); toast('Link copiado!'); }
+      catch (_) { window.prompt('Copie o link:', linkAbs); }
+    });
+    $('btnNative')?.addEventListener('click', () => navigator.share({ title: P.nome, text: `${P.nome} — ${brl(P.preco)}`, url: linkAbs }).catch(() => {}));
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') fecharZoom();
+    if (e.key === 'ArrowRight' && imgs.length > 1) irFoto(S.img + 1);
+    if (e.key === 'ArrowLeft' && imgs.length > 1) irFoto(S.img - 1);
+  });
+  window.addEventListener('storage', contarSacola);
+  window.addEventListener('pageshow', contarSacola);
+
+  contarSacola();
+  render();
+})();
 </script>
 </body>
 </html>
