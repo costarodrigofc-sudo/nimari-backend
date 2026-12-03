@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Painel Admin · NIMARI</title>
-  <link rel="icon" href="favicon_io/favicon.ico">
+  <link rel="icon" href="favicon_io/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon_io/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="favicon_io/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -120,6 +122,7 @@
     .nav-item .pill { margin-left: auto; }
     .side { flex-direction: column; gap: 4px; position: fixed; inset: 0 auto 0 0; width: 236px; padding: 22px 14px; background: #100d0e; border-right: 1px solid var(--line); z-index: 20; }
     .side .brand { font-size: 1.35rem; font-weight: 600; letter-spacing: .32em; padding: 4px 14px 2px; }
+    .side .brand-logo { width: 164px; height: auto; margin: 2px 14px 6px; }
     .side .brand-sub { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--mut); padding: 0 14px 22px; }
     .side .spacer { flex: 1; }
     .side .sep { height: 1px; background: var(--line); margin: 8px 6px; }
@@ -172,7 +175,7 @@
 <body>
 <div class="shell" id="shell">
   <aside class="side">
-    <div class="brand">NIMARI</div>
+    <img class="brand-logo" src="img/nimari-logo-branco.png" alt="NIMARI">
     <div class="brand-sub">Painel administrativo</div>
     <button type="button" class="nav-item" data-tab="painel" onclick="abrirPainel()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel</span></button>
     <button type="button" class="nav-item" data-tab="vendas" onclick="abrirVendas()"><svg viewBox="0 0 24 24"><path d="M6 6h15l-1.6 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 3H2"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Vendas</span><span class="pill on hidden badge-vendas">0</span></button>

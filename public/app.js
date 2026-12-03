@@ -287,7 +287,8 @@
           <article class="product-card ${p.esgotado ? 'is-soldout' : ''}" onclick="if(!event.target.closest('a,button'))location.href='${escapeAttr(produtoHref(p))}'">
             <div class="product-img-wrap">
               ${bk ? `<span class="product-badge badge-${bk}">${BADGES[bk]}</span>` : ''}
-              <img class="product-img" src="${escapeAttr(p.imagem || FALLBACK_IMG)}" alt="${escapeAttr(p.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
+              <img class="product-img" src="${escapeAttr(p.imagem || FALLBACK_IMG)}" alt="${escapeAttr(p.nome)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${FALLBACK_IMG}'">
+              ${(p.imagens || []).find((u) => u && u !== p.imagem) ? `<img class="product-img alt" src="${escapeAttr((p.imagens || []).find((u) => u && u !== p.imagem))}" alt="" loading="lazy" decoding="async" aria-hidden="true" onerror="this.remove()">` : ''}
             </div>
             <div class="product-body">
               <span class="product-cat">${escapeHtml(subLabel)}</span>

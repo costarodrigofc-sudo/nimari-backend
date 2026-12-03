@@ -4,7 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!--META-->
-  <link rel="icon" href="/favicon_io/favicon.ico">
+  <link rel="icon" href="/favicon_io/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon_io/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="/favicon_io/apple-touch-icon.png">
+  <link rel="manifest" href="/favicon_io/site.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Jost:wght@300;400;500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
   <style>
@@ -25,7 +28,7 @@
     /* topo */
     .hd { position: sticky; top: 0; z-index: 50; background: rgba(255,250,248,.92); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
     .hd-in { max-width: 1180px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .logo { font-family: var(--ff-serif); font-size: 1.4rem; letter-spacing: .36em; text-decoration: none; font-weight: 500; }
+    .logo { display: inline-flex; text-decoration: none; } .logo img { height: 40px; width: auto; }
     .hd-links { display: flex; align-items: center; gap: 18px; }
     .hd-links a { text-decoration: none; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 500; color: var(--ink-lt); }
     .hd-links a:hover { color: var(--ink); }
@@ -42,7 +45,7 @@
     /* galeria */
     .gal { position: sticky; top: 84px; }
     .gal-main { position: relative; aspect-ratio: 1/1; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: zoom-in; touch-action: pan-y; }
-    .gal-main img { width: 100%; height: 100%; object-fit: cover; transition: opacity .25s; }
+    .gal-main img { width: 100%; height: 100%; object-fit: contain; padding: 3%; transition: opacity .25s; }
     .gal-main.soldout img { filter: grayscale(.85); opacity: .65; }
     .gal-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.9); box-shadow: 0 2px 10px rgba(0,0,0,.12); font-size: 1.2rem; display: none; align-items: center; justify-content: center; }
     .gal-nav.prev { left: 10px; } .gal-nav.next { right: 10px; }
@@ -52,7 +55,7 @@
     .thumbs { display: flex; gap: 10px; margin-top: 12px; overflow-x: auto; padding-bottom: 4px; }
     .thumbs button { flex: 0 0 72px; height: 72px; padding: 0; border: 2px solid transparent; border-radius: 4px; overflow: hidden; background: #fff; opacity: .65; transition: opacity .2s, border-color .2s; }
     .thumbs button.on { border-color: var(--ink); opacity: 1; }
-    .thumbs img { width: 100%; height: 100%; object-fit: cover; }
+    .thumbs img { width: 100%; height: 100%; object-fit: contain; }
     .dots { display: none; justify-content: center; gap: 6px; margin-top: 10px; }
     .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--rose-dark); } .dots i.on { background: var(--ink); }
 
@@ -111,8 +114,8 @@
     .rel-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
     .rc { text-decoration: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .3s, transform .3s; }
     .rc:hover { box-shadow: 0 14px 34px rgba(180,140,130,.2); transform: translateY(-3px); }
-    .rc .im { aspect-ratio: 1/1; background: var(--bg-soft); }
-    .rc .im img { width: 100%; height: 100%; object-fit: cover; }
+    .rc .im { aspect-ratio: 1/1; background: #fff; }
+    .rc .im img { width: 100%; height: 100%; object-fit: contain; padding: 4%; }
     .rc.soldout .im img { filter: grayscale(.85); opacity: .65; }
     .rc .tx { padding: 12px 14px 16px; }
     .rc .tx p { font-family: var(--ff-serif); font-size: .92rem; line-height: 1.3; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -154,7 +157,7 @@
 <body>
 <header class="hd">
   <div class="hd-in">
-    <a class="logo" href="/">NIMARI</a>
+    <a class="logo" href="/" aria-label="NIMARI – página inicial"><img src="/img/nimari-logo.png" alt="NIMARI – Cosméticos &amp; Moda Íntima" width="170" height="40"></a>
     <nav class="hd-links">
       <a class="lk" href="/#produtos">Todos os produtos</a>
       <a class="bag" href="/?sacola=1" aria-label="Abrir sacola">

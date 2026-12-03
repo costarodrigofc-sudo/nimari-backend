@@ -345,7 +345,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem', 'moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -2139,7 +2139,7 @@ app.get(
   wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
-    const logo = () => res.sendFile(path.join(PUBLIC_ROOT, 'favicon_io', 'android-chrome-512x512.png'));
+    const logo = () => res.sendFile(path.join(PUBLIC_ROOT, 'img', 'og-nimari.jpg'));
     const r = await pool.query('SELECT imagem, imagens FROM produtos WHERE ativo = TRUE AND id = $1', [id]);
     if (!r.rows.length) return res.status(404).end();
     const origem = r.rows[0].imagem || (Array.isArray(r.rows[0].imagens) ? r.rows[0].imagens[0] : '');

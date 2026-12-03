@@ -62,20 +62,88 @@
       el.textContent = n ? `${n} ${n === 1 ? 'produto' : 'produtos'}` : '';
     });
 
-    const box = $('heroCards');
-    const vis = $('heroVisual');
-    if (!box || !vis) return;
-    const destaque = ativos
-      .filter((p) => !(p.esgotado || p.badge === 'esgotado') && (p.imagem || p.img))
-      .slice(0, 3);
-    if (!destaque.length) return;
-    box.innerHTML = destaque.map((p, i) => `
-      <a class="hv-card c${i + 1}" href="/produto/${slugify(p.nome || p.name)}-${p.id}" title="${esc(p.nome || p.name)}">
-        <img src="${esc(p.imagem || p.img)}" alt="${esc(p.nome || p.name)}" loading="eager" onerror="this.closest('.hv-card').remove()">
-        <span class="hv-name">${esc(p.nome || p.name)}</span>
-        <span class="hv-price">${brl(p.preco ?? p.price)}</span>
-      </a>`).join('');
+    montarCarrossel(ativos);
+  }
+
+  /* ── carrossel dos destaques (topo): 3 itens deslizando para os lados ── */
+  function montarCarrossel(ativos) {
+    const stage = $('heroStage'), vis = $('heroVisual'), ctrl = $('heroCtrl');
+    if (!stage || !vis || vis.dataset.pronto) return;
+    const comFoto = ativos.filter((p) => !(p.esgotado || p.badge === 'esgotado') && (p.imagem || p.img));
+    const prioridade = (p) => (['novo', 'vendido', 'oferta'].includes(p.badge) ? 0 : 1);
+    const itens = comFoto.map((p, i) => [p, i]).sort((x, y) => prioridade(x[0]) - prioridade(y[0]) || x[1] - y[1]).map((x) => x[0]).slice(0, 3);
+    if (!itens.length) return;
+    vis.dataset.pronto = '1';
+
+    stage.innerHTML = itens.map((p) => {
+      const nome = p.nome || p.name;
+      return `<a class="hv-slide" href="/produto/${slugify(nome)}-${p.id}" aria-label="${esc(nome)}">
+        <span class="hv-photo"><img src="${esc(p.imagem || p.img)}" alt="${esc(nome)}" decoding="async" onerror="this.closest('.hv-slide').classList.add('sem-foto')"></span>
+        <span class="hv-name">${esc(nome)}</span>
+        <span class="hv-row"><span class="hv-price">${brl(p.preco ?? p.price)}</span><span class="hv-go">Ver produto →</span></span>
+      </a>`;
+    }).join('');
     vis.classList.add('has-cards');
+
+    const slides = [...stage.children];
+    const n = slides.length;
+    let ativo = 0, timer = null, travado = false;
+    const h = Math.floor(n / 2);
+    const posDe = (i) => ((i - ativo + h + n) % n) - h; // -1, 0, +1 (com 3 itens)
+
+    function pintar(inicial) {
+      slides.forEach((el, i) => {
+        const novo = posDe(i);
+        const antigo = el._pos;
+        // quando o item "dá a volta" de um lado ao outro, troca sem animar para não atravessar o centro
+        const salto = antigo !== undefined && Math.abs(novo - antigo) > 1;
+        if (salto || inicial) el.classList.add('sem-anim');
+        el.dataset.pos = novo === 0 ? '0' : novo < 0 ? 'm' : 'p';
+        el.classList.toggle('longe', Math.abs(novo) > 1);
+        el.tabIndex = novo === 0 ? 0 : -1;
+        el.setAttribute('aria-hidden', novo === 0 ? 'false' : 'true');
+        el._pos = novo;
+        if (salto || inicial) { void el.offsetWidth; el.classList.remove('sem-anim'); }
+      });
+      document.querySelectorAll('#heroDots button').forEach((d, i) => d.classList.toggle('on', i === ativo));
+    }
+    function ir(i) { ativo = (i + n) % n; pintar(false); }
+    const proximo = () => ir(ativo + 1);
+    const anterior = () => ir(ativo - 1);
+
+    if (n > 1) {
+      ctrl.hidden = false;
+      $('heroDots').innerHTML = slides.map((_, i) => `<button type="button" aria-label="Item ${i + 1}"></button>`).join('');
+      $('heroDots').addEventListener('click', (e) => { const bt = e.target.closest('button'); if (bt) { ir([...$('heroDots').children].indexOf(bt)); reiniciar(); } });
+      $('heroPrev').addEventListener('click', () => { anterior(); reiniciar(); });
+      $('heroNext').addEventListener('click', () => { proximo(); reiniciar(); });
+      // item vizinho: um toque o traz para o centro (em vez de abrir a página)
+      stage.addEventListener('click', (e) => {
+        const el = e.target.closest('.hv-slide');
+        if (!el || el.dataset.pos === '0') return;
+        e.preventDefault(); ir(slides.indexOf(el)); reiniciar();
+      });
+      // arrastar com o dedo/mouse
+      let x0 = null, moveu = false;
+      stage.addEventListener('pointerdown', (e) => { x0 = e.clientX; moveu = false; parar(); });
+      stage.addEventListener('pointerup', (e) => {
+        if (x0 === null) return; const dx = e.clientX - x0; x0 = null;
+        if (Math.abs(dx) > 40) { moveu = true; dx < 0 ? proximo() : anterior(); }
+        reiniciar();
+      });
+      stage.addEventListener('click', (e) => { if (moveu) { e.preventDefault(); moveu = false; } }, true);
+      stage.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { proximo(); reiniciar(); } if (e.key === 'ArrowLeft') { anterior(); reiniciar(); } });
+      vis.addEventListener('mouseenter', parar);
+      vis.addEventListener('mouseleave', reiniciar);
+      vis.addEventListener('focusin', parar);
+      vis.addEventListener('focusout', reiniciar);
+      document.addEventListener('visibilitychange', () => (document.hidden ? parar() : reiniciar()));
+    }
+    const reduz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function parar() { clearInterval(timer); timer = null; }
+    function reiniciar() { parar(); if (n > 1 && !reduz) timer = setInterval(proximo, 4200); }
+    pintar(true);
+    reiniciar();
   }
 
   function esperarProdutos(tentativas) {

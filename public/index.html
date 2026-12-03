@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NIMARI – Cosméticos &amp; Moda Íntima</title>
 
-  <link rel="icon" type="image/png" sizes="512x512" href="favicon_io/android-chrome-512x512.png">
-  <link rel="icon" href="favicon_io/favicon.ico">
-  <link rel="apple-touch-icon" href="favicon_io/apple-touch-icon.png">
+  <link rel="icon" href="favicon_io/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon_io/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon_io/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="favicon_io/apple-touch-icon.png">
+  <link rel="manifest" href="favicon_io/site.webmanifest">
   <link rel="canonical" href="https://www.nimari.com.br/">
 
   <!-- SEO -->
@@ -22,7 +24,7 @@
 
   <!-- JSON-LD Structured Data (SEO) -->
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"Store","name":"NIMARI – Cosméticos & Moda Íntima","description":"Cosméticos e moda íntima com entrega rápida em Cantanhede e Santa Rita (MA).","url":"https://www.nimari.com.br/","image":"https://www.nimari.com.br/favicon_io/android-chrome-512x512.png","telephone":"+55 98 98563-1126","currenciesAccepted":"BRL","paymentAccepted":"PIX, Cartão de Crédito, Cartão de Débito","areaServed":["Cantanhede - MA","Santa Rita - MA"],"sameAs":["https://www.instagram.com/nimari.oficial"],"address":{"@type":"PostalAddress","addressCountry":"BR","addressRegion":"MA"}}
+  {"@context":"https://schema.org","@type":"Store","name":"NIMARI – Cosméticos & Moda Íntima","description":"Cosméticos e moda íntima com entrega rápida em Cantanhede e Santa Rita (MA).","url":"https://www.nimari.com.br/","image":"https://www.nimari.com.br/img/og-nimari.jpg","logo":"https://www.nimari.com.br/img/nimari-logo.png","telephone":"+55 98 98563-1126","currenciesAccepted":"BRL","paymentAccepted":"PIX, Cartão de Crédito, Cartão de Débito","areaServed":["Cantanhede - MA","Santa Rita - MA"],"sameAs":["https://www.instagram.com/nimari.oficial"],"address":{"@type":"PostalAddress","addressCountry":"BR","addressRegion":"MA"}}
   </script>
 
   <!-- OpenGraph -->
@@ -30,7 +32,10 @@
   <meta property="og:description" content="Realce sua beleza com elegância e conforto. Conheça a coleção NIMARI.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://www.nimari.com.br/">
-  <meta property="og:image" content="https://www.nimari.com.br/favicon_io/android-chrome-512x512.png">
+  <meta property="og:image" content="https://www.nimari.com.br/img/og-nimari.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com/">
@@ -39,7 +44,7 @@
 
   <!-- Styles -->
   <link rel="stylesheet" href="styles.css?v=6">
-  <link rel="stylesheet" href="vitrine.css?v=1">
+  <link rel="stylesheet" href="vitrine.css?v=2">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -52,9 +57,8 @@
     <span class="tb-extra">Pix, crédito e débito</span>
   </div>
   <div class="header-inner">
-    <a href="#inicio" class="logo">
-      NIMARI
-      <span>Cosméticos &amp; Moda Íntima</span>
+    <a href="#inicio" class="logo logo-img" aria-label="NIMARI – Cosméticos e Moda Íntima">
+      <img src="img/nimari-logo.png" alt="NIMARI – Cosméticos &amp; Moda Íntima" width="190" height="45">
     </a>
     <nav>
       <a href="#inicio">Início</a>
@@ -97,9 +101,14 @@
       <a href="https://wa.me/5598985631126?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20NIMARI!" data-wpp-msg="Olá! Vim pelo site da NIMARI!" target="_blank" rel="noopener noreferrer" class="btn-secondary">Falar no WhatsApp</a>
     </div>
   </div>
-  <div class="hero-visual" id="heroVisual" aria-label="Novidades NIMARI">
+  <div class="hero-visual" id="heroVisual">
     <div class="hv-arch"><span class="hv-mono">N</span></div>
-    <div class="hv-cards" id="heroCards"></div>
+    <div class="hv-stage" id="heroStage" role="group" aria-roledescription="carrossel" aria-label="Destaques da NIMARI"></div>
+    <div class="hv-ctrl" id="heroCtrl" hidden>
+      <button type="button" class="hv-btn" id="heroPrev" aria-label="Item anterior">‹</button>
+      <div class="hv-dots" id="heroDots"></div>
+      <button type="button" class="hv-btn" id="heroNext" aria-label="Próximo item">›</button>
+    </div>
   </div>
 </section>
 
@@ -286,7 +295,7 @@
       </aside>
 
       <div>
-        <div class="products-grid" id="productsGrid"></div>
+        <div class="products-grid" id="productsGrid"><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div><div class="sk-card" aria-hidden="true"><div class="sk-img"></div><div class="sk-line w40"></div><div class="sk-line"></div><div class="sk-line w60"></div></div></div>
         <div class="load-more-wrap">
           <button id="loadMoreBtn" class="btn-load-more" onclick="loadMore()">Carregar Mais Produtos</button>
         </div>
@@ -416,7 +425,7 @@
   <div class="footer-inner">
     <div class="footer-top">
       <div class="footer-brand">
-        <a href="#inicio" class="logo">NIMARI<span>Cosméticos &amp; Moda Íntima</span></a>
+        <a href="#inicio" class="logo logo-img" aria-label="NIMARI"><img src="img/nimari-logo-branco.png" alt="NIMARI – Cosméticos &amp; Moda Íntima" width="200" height="47" loading="lazy"></a>
         <p>Elegância, conforto e autoestima em cada detalhe. Porque você merece se sentir incrível todos os dias.</p>
         <div class="footer-social">
           <a href="https://www.instagram.com/nimari.oficial?igsh=YnZ1M3F5Z3FiOWRr" target="_blank" rel="noopener noreferrer" aria-label="Instagram" title="Instagram">
@@ -523,7 +532,7 @@
 <script>
   window.NIMARI_API_URL = '/api';
 </script>
-<script src="app.js?v=7"></script>
-<script src="vitrine.js?v=1"></script>
+<script src="app.js?v=8"></script>
+<script src="vitrine.js?v=2"></script>
 </body>
 </html>
