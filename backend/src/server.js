@@ -1195,6 +1195,133 @@ app.get(
   })
 );
 
+// ---------- PAINEL INICIAL (admin) ----------
+const ESTOQUE_BAIXO = 3;
+app.get(
+  '/api/painel',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const hoje = hojeLocal();
+    const inicioMes = `${hoje.slice(0, 7)}-01`;
+    const CTE = `WITH v AS (
+        SELECT v.id, v.status, v.total, v.data_venda, v.vencimento, v.cliente_id, v.cliente_nome, v.itens, v.origem,
+               COALESCE(p.pago, 0) AS pago
+          FROM pedidos_loja v
+          LEFT JOIN (SELECT venda_id, SUM(valor) AS pago FROM pagamentos_loja WHERE NOT estornado GROUP BY venda_id) p
+                 ON p.venda_id = v.id)`;
+
+    const [kpi, meses, receb, top, devedores, vencidas, prods, origens] = await Promise.all([
+      pool.query(
+        `${CTE}
+         SELECT
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND data_venda >= $1::date) AS qtd_mes,
+           COALESCE(SUM(total) FILTER (WHERE status <> 'cancelado' AND data_venda >= $1::date), 0) AS total_mes,
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND data_venda >= ($1::date - INTERVAL '1 month') AND data_venda < $1::date) AS qtd_ant,
+           COALESCE(SUM(total) FILTER (WHERE status <> 'cancelado' AND data_venda >= ($1::date - INTERVAL '1 month') AND data_venda < $1::date), 0) AS total_ant,
+           COALESCE(SUM(total - pago) FILTER (WHERE status <> 'cancelado' AND total - pago > 0), 0) AS a_receber,
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND total - pago > 0) AS abertas,
+           COUNT(*) FILTER (WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $2::date) AS venc_qtd,
+           COALESCE(SUM(total - pago) FILTER (WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $2::date), 0) AS venc_valor,
+           COUNT(*) FILTER (WHERE status = 'novo') AS novas
+         FROM v`,
+        [inicioMes, hoje]
+      ),
+      pool.query(
+        `SELECT to_char(date_trunc('month', data_venda), 'YYYY-MM') AS mes, COALESCE(SUM(total), 0) AS total, COUNT(*) AS qtd
+           FROM pedidos_loja
+          WHERE status <> 'cancelado' AND data_venda >= (date_trunc('month', $1::date) - INTERVAL '5 months')
+          GROUP BY 1 ORDER BY 1`,
+        [hoje]
+      ),
+      pool.query(
+        `SELECT meio, SUM(valor) AS total FROM pagamentos_loja WHERE NOT estornado AND data >= $1::date GROUP BY meio ORDER BY total DESC`,
+        [inicioMes]
+      ),
+      pool.query(
+        `${CTE}
+         SELECT it->>'nome' AS nome, SUM((it->>'qty')::int) AS qtd, SUM((it->>'subtotal')::numeric) AS total
+           FROM v, jsonb_array_elements(v.itens) it
+          WHERE v.status <> 'cancelado' AND v.data_venda >= $1::date
+          GROUP BY 1 ORDER BY qtd DESC, total DESC LIMIT 5`,
+        [inicioMes]
+      ),
+      pool.query(
+        `${CTE}
+         SELECT cliente_id, MAX(cliente_nome) AS nome, SUM(total - pago) AS saldo, COUNT(*) AS vendas
+           FROM v WHERE status <> 'cancelado' AND total - pago > 0
+          GROUP BY cliente_id, LOWER(cliente_nome) ORDER BY saldo DESC LIMIT 5`
+      ),
+      pool.query(
+        `${CTE}
+         SELECT id, cliente_nome, total - pago AS saldo, vencimento
+           FROM v WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $1::date
+          ORDER BY vencimento LIMIT 5`,
+        [hoje]
+      ),
+      pool.query('SELECT id, nome, estoque, ativo, variacoes FROM produtos WHERE ativo IS NOT FALSE ORDER BY nome'),
+      pool.query(
+        `SELECT origem, COUNT(*) AS qtd, COALESCE(SUM(total), 0) AS total
+           FROM pedidos_loja WHERE status <> 'cancelado' AND data_venda >= $1::date GROUP BY origem ORDER BY total DESC`,
+        [inicioMes]
+      ),
+    ]);
+
+    // estoque: produto simples (estoque) ou por variação; null = sem controle
+    const esgotados = [];
+    const baixos = [];
+    for (const p of prods.rows) {
+      const vars = Array.isArray(p.variacoes) ? p.variacoes : [];
+      const unidades = vars.length
+        ? vars.map((v) => ({ rotulo: varLabel(v.tamanho, v.cor), qtd: v.estoque === null || v.estoque === undefined ? null : Number(v.estoque) }))
+        : [{ rotulo: '', qtd: p.estoque === null || p.estoque === undefined ? null : Number(p.estoque) }];
+      const controladas = unidades.filter((u) => u.qtd !== null);
+      if (!controladas.length) continue;
+      const total = controladas.reduce((a, u) => a + u.qtd, 0);
+      if (total <= 0) esgotados.push({ id: p.id, nome: p.nome });
+      else {
+        const criticas = controladas.filter((u) => u.qtd <= ESTOQUE_BAIXO);
+        if (!vars.length ? total <= ESTOQUE_BAIXO : criticas.length)
+          baixos.push({
+            id: p.id,
+            nome: p.nome,
+            detalhe: vars.length ? criticas.map((u) => `${u.rotulo}: ${u.qtd}`).join(' · ') : `${total} un.`,
+          });
+      }
+    }
+
+    const k = kpi.rows[0];
+    const qtdMes = Number(k.qtd_mes);
+    const totalMes = Number(k.total_mes);
+    const recebidoMes = receb.rows.reduce((a, r) => a + Number(r.total), 0);
+    res.json({
+      hoje,
+      mes: {
+        vendas_qtd: qtdMes,
+        vendas_total: totalMes,
+        vendas_total_anterior: Number(k.total_ant),
+        vendas_qtd_anterior: Number(k.qtd_ant),
+        ticket_medio: qtdMes ? arred(totalMes / qtdMes) : 0,
+        recebido: arred(recebidoMes),
+      },
+      a_receber: Number(k.a_receber),
+      abertas: Number(k.abertas),
+      vencidas: { qtd: Number(k.venc_qtd), valor: Number(k.venc_valor) },
+      novas: Number(k.novas),
+      meses: meses.rows.map((r) => ({ mes: r.mes, total: Number(r.total), qtd: Number(r.qtd) })),
+      recebido_por_meio: receb.rows.map((r) => ({ meio: r.meio, total: Number(r.total) })),
+      origens: origens.rows.map((r) => ({ origem: r.origem, qtd: Number(r.qtd), total: Number(r.total) })),
+      mais_vendidos: top.rows.map((r) => ({ nome: r.nome, qtd: Number(r.qtd), total: Number(r.total) })),
+      clientes_com_saldo: devedores.rows.map((r) => ({
+        cliente_id: r.cliente_id, nome: r.nome, saldo: Number(r.saldo), vendas: Number(r.vendas),
+      })),
+      vencidas_lista: vencidas.rows.map((r) => ({
+        id: r.id, cliente_nome: r.cliente_nome, saldo: Number(r.saldo), vencimento: r.vencimento,
+      })),
+      estoque: { limite: ESTOQUE_BAIXO, esgotados: esgotados.slice(0, 8), baixos: baixos.slice(0, 8), total_esgotados: esgotados.length, total_baixos: baixos.length },
+    });
+  })
+);
+
 // Venda cadastrada pelo admin (WhatsApp, Instagram, presencial...)
 app.post(
   '/api/vendas',

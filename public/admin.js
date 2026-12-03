@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'],['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -61,8 +61,12 @@
     const logado = Boolean(getToken());
     $('loginBox').classList.toggle('hidden', logado);
     $('panelBox').classList.toggle('hidden', !logado);
-    $('btnSair').classList.toggle('hidden', !logado);
-    if (logado) { carregarProdutos(); if (window.carregarVendas) window.carregarVendas(true); }
+    $('shell').classList.toggle('logged', logado);
+    $('btnSair').classList.add('hidden'); // a saída fica no menu quando logado
+    $('btnVitrine').classList.toggle('hidden', logado);
+    $('topBar').classList.toggle('hidden', !logado && false);
+    if (logado) { carregarProdutos(); window.abrirPainel(); if (window.carregarVendas) window.carregarVendas(true); }
+    else { $('pgTitulo').textContent = 'Painel Administrativo · NIMARI'; $('pgSub').textContent = 'Acesso restrito'; $('btnNovaVenda').classList.add('hidden'); }
   }
 
   window.fazerLogin = async function () {
@@ -93,9 +97,121 @@
 
   /* ── ABAS ── */
   window.trocarAba = function (aba) {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === aba));
-    ['lista', 'form', 'vendas', 'clientes', 'config', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    const menu = aba === 'form' || aba === 'lote' ? 'lista' : aba;
+    document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === menu));
+    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    const T = {
+      painel: ['Painel inicial', 'Visão geral da loja'], lista: ['Produtos', 'Catálogo e estoque'],
+      form: ['Produto', 'Cadastro e edição'], lote: ['Importar planilha', 'Cadastro em lote'],
+      vendas: ['Vendas', 'Pedidos, pagamentos e recibos'], clientes: ['Clientes', 'Cadastro e histórico'],
+      config: ['Configurações', 'Dados da loja e do recibo'],
+    }[aba] || ['Painel', ''];
+    $('pgTitulo').textContent = T[0];
+    $('pgSub').textContent = T[1];
+    $('btnNovaVenda').classList.toggle('hidden', !['painel', 'vendas', 'clientes'].includes(aba));
+    window.scrollTo(0, 0);
   };
+
+
+  /* ── PAINEL INICIAL ── */
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const pnData = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '');
+  const ORIGEM_PN = { site: 'Site', whatsapp: 'WhatsApp', instagram: 'Instagram', presencial: 'Presencial', outro: 'Outro' };
+
+  window.abrirPainel = async function () {
+    trocarAba('painel');
+    const box = $('painelConteudo');
+    try {
+      const d = await api('/painel');
+      box.innerHTML = renderPainel(d);
+    } catch (e) {
+      box.innerHTML = `<p class="msg">Erro ao carregar o painel: ${esc(e.message)}</p>`;
+    }
+  };
+
+  function variacao(atual, anterior) {
+    if (!anterior) return atual ? '<span class="var up">primeiro mês com vendas</span>' : '<span class="var">sem vendas ainda</span>';
+    const pc = Math.round(((atual - anterior) / anterior) * 100);
+    if (pc === 0) return '<span class="var">igual ao mês anterior</span>';
+    return `<span class="var ${pc > 0 ? 'up' : 'down'}">${pc > 0 ? '▲' : '▼'} ${Math.abs(pc)}% vs. mês anterior</span>`;
+  }
+
+  function renderPainel(d) {
+    const m = d.mes;
+    const hojeTxt = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Fortaleza' });
+
+    const kpis = `
+      <div class="kpis k6">
+        <div class="kpi destaque"><small>Vendas no mês</small><strong>${brl(m.vendas_total)}</strong>
+          <span>${m.vendas_qtd} venda(s)</span><br>${variacao(m.vendas_total, m.vendas_total_anterior)}</div>
+        <div class="kpi"><small>Recebido no mês</small><strong>${brl(m.recebido)}</strong><span>pagamentos confirmados</span></div>
+        <div class="kpi clic ${d.vencidas.qtd ? 'alerta' : ''}" onclick="abrirVendas()"><small>A receber</small><strong>${brl(d.a_receber)}</strong>
+          <span>${d.vencidas.qtd ? `${d.vencidas.qtd} vencida(s): ${brl(d.vencidas.valor)}` : `${d.abertas} venda(s) em aberto`}</span></div>
+        <div class="kpi"><small>Ticket médio</small><strong>${brl(m.ticket_medio)}</strong><span>por venda no mês</span></div>
+        <div class="kpi clic ${d.novas ? 'alerta' : ''}" onclick="abrirVendas()"><small>Pedidos novos</small><strong>${d.novas}</strong><span>${d.novas ? 'aguardando separação' : 'nenhum pendente'}</span></div>
+        <div class="kpi clic ${d.estoque.total_esgotados ? 'alerta' : ''}" onclick="trocarAba('lista')"><small>Estoque</small><strong>${d.estoque.total_esgotados + d.estoque.total_baixos}</strong>
+          <span>${d.estoque.total_esgotados} esgotado(s) · ${d.estoque.total_baixos} baixo(s)</span></div>
+      </div>`;
+
+    // gráfico dos últimos 6 meses (completa meses sem venda)
+    const base = new Date(`${d.hoje}T12:00:00`);
+    const serie = [];
+    for (let i = 5; i >= 0; i--) {
+      const dt = new Date(base.getFullYear(), base.getMonth() - i, 1);
+      const chave = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const achou = d.meses.find((x) => x.mes === chave);
+      serie.push({ chave, rot: MESES[dt.getMonth()], total: achou ? achou.total : 0, atual: i === 0 });
+    }
+    const max = Math.max(...serie.map((x) => x.total), 1);
+    const grafico = `<div class="bars">${serie
+      .map((x) => `<div class="bar-col ${x.atual ? 'atual' : ''}" title="${brl(x.total)}"><em>${x.total ? brl(x.total).replace(/\s/g, '').replace(',00', '') : ''}</em><div class="b" style="height:${Math.max((x.total / max) * 100, 2)}%"></div><span>${x.rot}</span></div>`)
+      .join('')}</div>`;
+
+    const lista = (arr, fn, vazio) => (arr.length ? arr.map(fn).join('') : `<div class="pn-vazio">${vazio}</div>`);
+
+    const vencidas = lista(
+      d.vencidas_lista,
+      (v) => `<div class="pn-item clic" onclick="trocarAba('vendas');abrirVenda(${v.id})"><div><strong>${esc(v.cliente_nome)}</strong><small>Venda #${String(v.id).padStart(4, '0')} · venceu em ${pnData(v.vencimento)}</small></div><div class="v" style="color:#f0a5a5">${brl(v.saldo)}</div></div>`,
+      'Nenhuma venda vencida. 👏'.replace(' 👏', '')
+    );
+    const devedores = lista(
+      d.clientes_com_saldo,
+      (c) => `<div class="pn-item ${c.cliente_id ? 'clic' : ''}" ${c.cliente_id ? `onclick="trocarAba('clientes');abrirCliente(${c.cliente_id})"` : ''}><div><strong>${esc(c.nome)}</strong><small>${c.vendas} venda(s) em aberto</small></div><div class="v">${brl(c.saldo)}</div></div>`,
+      'Ninguém com saldo em aberto.'
+    );
+    const top = lista(
+      d.mais_vendidos,
+      (p, i) => `<div class="pn-item"><div><strong>${i + 1}. ${esc(p.nome)}</strong><small>${brl(p.total)}</small></div><div class="v">${p.qtd} un.</div></div>`,
+      'Ainda sem vendas neste mês.'
+    );
+    const origens = lista(
+      d.origens,
+      (o) => `<div class="pn-item"><div><strong>${esc(ORIGEM_PN[o.origem] || o.origem)}</strong><small>${o.qtd} venda(s)</small></div><div class="v">${brl(o.total)}</div></div>`,
+      'Sem vendas neste mês.'
+    );
+    const meios = lista(
+      d.recebido_por_meio,
+      (o) => `<div class="pn-item"><strong>${esc(o.meio)}</strong><div class="v">${brl(o.total)}</div></div>`,
+      'Nenhum pagamento neste mês.'
+    );
+    const est = [
+      ...d.estoque.esgotados.map((p) => `<div class="pn-item clic" onclick="editarProduto(${p.id})"><strong>${esc(p.nome)}</strong><span class="tag-st zero">ESGOTADO</span></div>`),
+      ...d.estoque.baixos.map((p) => `<div class="pn-item clic" onclick="editarProduto(${p.id})"><div><strong>${esc(p.nome)}</strong><small>${esc(p.detalhe)}</small></div><span class="tag-st low">POUCO</span></div>`),
+    ].join('') || '<div class="pn-vazio">Estoque em dia.</div>';
+
+    return `
+      <p class="hello">${esc(hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1))}</p>
+      ${kpis}
+      <div class="pn-grid">
+        <div class="pn-card"><h3>Vendas · últimos 6 meses</h3>${grafico}</div>
+        <div class="pn-card"><h3>Vencidas</h3>${vencidas}</div>
+        <div class="pn-card"><h3>Clientes com saldo</h3>${devedores}</div>
+        <div class="pn-card"><h3>Mais vendidos no mês</h3>${top}</div>
+        <div class="pn-card"><h3>Estoque a repor <small style="font-weight:400;letter-spacing:0">(até ${d.estoque.limite} un.)</small></h3>${est}</div>
+        <div class="pn-card"><h3>Onde vendi no mês</h3>${origens}</div>
+        <div class="pn-card"><h3>Recebido por forma de pagamento</h3>${meios}</div>
+      </div>`;
+  }
 
   /* ── LISTA ── */
   window.carregarProdutos = async function () {
@@ -677,9 +793,10 @@
       const novas = Number(rs.novas || 0);
       if (silencioso === true && ultimasNovas !== null && novas > ultimasNovas) toast('Nova venda recebida pelo site!');
       ultimasNovas = novas;
-      const badge = $('badgeVendas');
-      badge.textContent = novas;
-      badge.classList.toggle('hidden', !novas);
+      document.querySelectorAll('.badge-vendas').forEach((badge) => {
+        badge.textContent = novas;
+        badge.classList.toggle('hidden', !novas);
+      });
 
       $('vendasResumo').innerHTML = `
         <div class="kpi"><small>Vendas no mês</small><strong>${brl(rs.vendas_mes_total)}</strong><span>${rs.vendas_mes_qtd || 0} venda(s)</span></div>

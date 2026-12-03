@@ -108,19 +108,93 @@
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
     .toast.err { border-left-color: #e05a5a; }
     .hint { font-size: .78rem; color: var(--mut); margin-top: 4px; }
+
+    /* ── NAVEGAÇÃO (menu lateral no computador, inferior no celular) ── */
+    .shell { min-height: 100vh; }
+    .side, .bottom { display: none; }
+    .shell.logged .side { display: flex; }
+    .nav-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; border: none; border-radius: 10px; background: none; color: var(--mut); cursor: pointer; font-family: inherit; font-size: .94rem; font-weight: 500; text-align: left; position: relative; text-decoration: none; }
+    .nav-item svg { width: 20px; height: 20px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .nav-item:hover { background: rgba(255,255,255,.06); color: var(--txt); }
+    .nav-item.active { background: rgba(168,92,120,.22); color: #fff; }
+    .nav-item .pill { margin-left: auto; }
+    .side { flex-direction: column; gap: 4px; position: fixed; inset: 0 auto 0 0; width: 236px; padding: 22px 14px; background: #100d0e; border-right: 1px solid var(--line); z-index: 20; }
+    .side .brand { font-size: 1.35rem; font-weight: 600; letter-spacing: .32em; padding: 4px 14px 2px; }
+    .side .brand-sub { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--mut); padding: 0 14px 22px; }
+    .side .spacer { flex: 1; }
+    .side .sep { height: 1px; background: var(--line); margin: 8px 6px; }
+    .shell.logged .main { margin-left: 236px; }
+    .top-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .top h1 { font-size: 1.5rem; }
+    .btn.big { padding: 11px 20px; }
+    @media (max-width: 899px) {
+      .shell.logged .side { display: none; }
+      .shell.logged .main { margin-left: 0; }
+      .shell.logged .bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: #100d0e; border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+      .bottom .nav-item { flex-direction: column; gap: 3px; padding: 7px 2px; font-size: .66rem; text-align: center; justify-content: center; border-radius: 8px; }
+      .bottom .nav-item .pill { position: absolute; top: 2px; right: calc(50% - 22px); margin: 0; padding: 1px 6px; }
+      .wrap { padding-bottom: 110px; }
+      .toast { bottom: 84px; }
+      .top h1 { font-size: 1.25rem; }
+    }
+
+    /* ── PAINEL INICIAL ── */
+    .kpis.k6 { grid-template-columns: repeat(3, 1fr); }
+    @media (max-width: 700px) { .kpis.k6 { grid-template-columns: repeat(2, 1fr); } }
+    .kpi.destaque { background: linear-gradient(135deg, #3a2230, #1e1a1c); border-color: rgba(168,92,120,.5); }
+    .kpi.destaque strong { font-size: 1.55rem; }
+    .kpi .var { font-size: .76rem; font-weight: 600; }
+    .var.up { color: #9fe0bb; } .var.down { color: #f0a5a5; }
+    .kpi.clic { cursor: pointer; } .kpi.clic:hover { border-color: var(--acc2); }
+    .pn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    @media (max-width: 400px) { .pn-grid { grid-template-columns: 1fr; } }
+    .pn-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+    .pn-card h3 { font-size: .74rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .pn-item { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: .9rem; align-items: center; }
+    .pn-item:last-child { border-bottom: none; }
+    .pn-item.clic { cursor: pointer; } .pn-item.clic:hover strong { color: #f3c6d4; }
+    .pn-item small { display: block; color: var(--mut); font-size: .75rem; }
+    .pn-item .v { text-align: right; font-weight: 600; white-space: nowrap; }
+    .pn-vazio { color: var(--mut); font-size: .88rem; padding: 8px 0; }
+    .bars { display: flex; align-items: flex-end; gap: 10px; height: 150px; padding-top: 8px; }
+    .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 5px; min-width: 0; }
+    .bar-col .b { width: 100%; max-width: 46px; background: var(--acc); border-radius: 6px 6px 0 0; min-height: 3px; }
+    .bar-col.atual .b { background: var(--acc2); }
+    .bar-col span { font-size: .68rem; color: var(--mut); }
+    .bar-col em { font-style: normal; font-size: .66rem; color: var(--txt); white-space: nowrap; }
+    .tag-st { font-size: .64rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #3a3336; }
+    .tag-st.zero { background: #8f2d2d; } .tag-st.low { background: #b8862b; }
+    .hello { color: var(--mut); font-size: .9rem; margin: -10px 0 18px; }
     .hidden { display: none !important; }
     @media (max-width: 560px) { .row { flex-wrap: wrap; } .row .acts { width: 100%; display: flex; gap: 8px; } }
   </style>
 </head>
 <body>
+<div class="shell" id="shell">
+  <aside class="side">
+    <div class="brand">NIMARI</div>
+    <div class="brand-sub">Painel administrativo</div>
+    <button type="button" class="nav-item" data-tab="painel" onclick="abrirPainel()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel</span></button>
+    <button type="button" class="nav-item" data-tab="vendas" onclick="abrirVendas()"><svg viewBox="0 0 24 24"><path d="M6 6h15l-1.6 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 3H2"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Vendas</span><span class="pill on hidden badge-vendas">0</span></button>
+    <button type="button" class="nav-item" data-tab="lista" onclick="trocarAba('lista')"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg><span>Produtos</span></button>
+    <button type="button" class="nav-item" data-tab="clientes" onclick="abrirClientes()"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Clientes</span></button>
+    <button type="button" class="nav-item" data-tab="config" onclick="abrirConfig()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Configurações</span></button>
+    <div class="spacer"></div>
+    <div class="sep"></div>
+    <a class="nav-item" href="/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M3 9 5 4h14l2 5"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v8h14v-8"/></svg><span>Ver vitrine</span></a>
+    <button type="button" class="nav-item" onclick="sairAdmin()"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Sair</span></button>
+  </aside>
+
+  <div class="main">
 <div class="wrap">
-  <div class="top">
+  <div class="top" id="topBar">
     <div>
-      <h1>Painel Administrativo · NIMARI</h1>
-      <small>Gestão de produtos</small>
+      <h1 id="pgTitulo">Painel Administrativo · NIMARI</h1>
+      <small id="pgSub">Gestão da loja</small>
     </div>
-    <div style="display:flex;gap:10px;">
-      <a href="/" class="btn sec">Ver vitrine</a>
+    <div class="top-actions">
+      <button type="button" class="btn big hidden" id="btnNovaVenda" onclick="novaVenda()">+ Nova venda</button>
+      <a href="/" class="btn sec" id="btnVitrine">Ver vitrine</a>
       <button type="button" class="btn sec hidden" id="btnSair" onclick="sairAdmin()">Sair</button>
     </div>
   </div>
@@ -136,13 +210,9 @@
 
   <!-- PAINEL -->
   <div id="panelBox" class="hidden">
-    <div class="tabs">
-      <button type="button" class="tab active" data-tab="lista" onclick="trocarAba('lista')">Produtos</button>
-      <button type="button" class="tab" data-tab="vendas" onclick="abrirVendas()">Vendas <span class="pill on hidden" id="badgeVendas">0</span></button>
-      <button type="button" class="tab" data-tab="clientes" onclick="abrirClientes()">Clientes</button>
-      <button type="button" class="tab" data-tab="form" id="tabForm" onclick="novoProduto()">Novo produto</button>
-      <button type="button" class="tab" data-tab="lote" onclick="trocarAba('lote')">Importar planilha</button>
-      <button type="button" class="tab" data-tab="config" onclick="abrirConfig()">Configurações</button>
+    <!-- PAINEL INICIAL -->
+    <div id="aba-painel">
+      <div id="painelConteudo"><p class="hint">Carregando painel...</p></div>
     </div>
 
     <!-- LISTA -->
@@ -155,6 +225,8 @@
           <option value="inativos">Inativos</option>
         </select>
         <button type="button" class="btn sec" onclick="carregarProdutos()">Atualizar</button>
+        <button type="button" class="btn" onclick="novoProduto()">+ Novo produto</button>
+        <button type="button" class="btn sec" onclick="trocarAba('lote')">Importar planilha</button>
       </div>
       <div id="contagem" class="hint" style="margin-bottom:8px;"></div>
       <div id="lista"></div>
@@ -372,9 +444,18 @@
     </div>
   </div>
 </div>
+  </div>
+  <nav class="bottom">
+    <button type="button" class="nav-item" data-tab="painel" onclick="abrirPainel()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel</span></button>
+    <button type="button" class="nav-item" data-tab="vendas" onclick="abrirVendas()"><svg viewBox="0 0 24 24"><path d="M6 6h15l-1.6 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 3H2"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Vendas</span><span class="pill on hidden badge-vendas">0</span></button>
+    <button type="button" class="nav-item" data-tab="lista" onclick="trocarAba('lista')"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg><span>Produtos</span></button>
+    <button type="button" class="nav-item" data-tab="clientes" onclick="abrirClientes()"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Clientes</span></button>
+    <button type="button" class="nav-item" data-tab="config" onclick="abrirConfig()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Config.</span></button>
+  </nav>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=8"></script>
+<script src="admin.js?v=9"></script>
 </body>
 </html>
