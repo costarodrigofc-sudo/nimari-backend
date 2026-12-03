@@ -20,6 +20,7 @@
     'infantil-cosm': 'Cosméticos › Infantil',
     'outros-cosm': 'Cosméticos › Outros',
     'intima-fem': 'Confecção › Moda Íntima Feminina',
+    'moda-fem': 'Confecção › Moda Feminina',
     'intima-inf': 'Confecção › Moda Íntima Infantil',
     'sutia': 'Confecção › Sutiã',
     'calcinha': 'Confecção › Calcinha',
