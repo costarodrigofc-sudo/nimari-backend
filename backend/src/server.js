@@ -345,7 +345,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -1547,6 +1547,12 @@ app.put(
 
 // ---------- RECIBO EM PDF ----------
 async function carregarLogo(cfg) {
+  // 1) arquivo da marca (public/img/nimari-logo.png, fundo transparente)
+  try {
+    const buf = await fsp.readFile(path.join(PUBLIC_ROOT, 'img', 'nimari-logo.png'));
+    return await sharp(buf).resize({ width: 520, withoutEnlargement: true }).png().toBuffer();
+  } catch (_) { /* segue para a logo enviada em Configurações */ }
+  // 2) logo enviada em Configurações
   const m = String(cfg.logo_url || '').match(/^\/media\/([a-z0-9_-]+)\/([A-Za-z0-9._-]+\.webp)$/i);
   if (!m || !r2Client || !R2_BUCKET_NAME) return null;
   try {
@@ -1562,177 +1568,205 @@ async function carregarLogo(cfg) {
 const slugArquivo = (s) =>
   String(s || 'cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'cliente';
 
+const ORIGEM_ROTULO = { site: 'Site', whatsapp: 'WhatsApp', instagram: 'Instagram', presencial: 'Presencial', outro: 'Outro' };
+
+// Recibo: um só tipo de letra (Helvetica), uma escala de tamanhos (7 / 9 / 18),
+// preto + cinza, e o vermelho do coração da marca só onde há saldo a receber.
 function gerarReciboPdf(venda, cfg, logoBuf) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `Pedido ${venda.numero}`, Author: cfg.nome_loja } });
+    const doc = new PDFDocument({
+      size: 'A4', margin: 0, bufferPages: true,
+      info: { Title: `Pedido ${venda.numero}`, Author: cfg.nome_loja, Subject: `Recibo de pedido ${venda.numero} - ${venda.cliente_nome}` },
+    });
     const chunks = [];
     doc.on('data', (c) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    const L = 40;
-    const W = 515;
-    const R = L + W;
-    const INK = '#2D2D2D';
-    const MUTED = '#6B6B6B';
-    const LINE = '#D9CCC7';
-    const ACC = '#B08777';
-    const BG = '#F6EEEB';
-    let y = 40;
+    const L = 48, W = 499, R = L + W, TOP = 48, LIMITE = 764;
+    const INK = '#1A1A1A', MUTED = '#6E6E6E', LINE = '#DADADA', RED = '#D8372F';
+    const REG = 'Helvetica', BOLD = 'Helvetica-Bold';
+    let y = TOP;
 
-    const linha = (yy, cor = LINE) => doc.moveTo(L, yy).lineTo(R, yy).lineWidth(0.7).strokeColor(cor).stroke();
-    const secao = (titulo) => {
-      doc.font('Helvetica-Bold').fontSize(8).fillColor(ACC).text(titulo, L, y, { width: W, characterSpacing: 1.5 });
-      y = doc.y + 5;
+    // ── primitivas (tudo passa por aqui, para manter o padrão) ──
+    const rotulo = (t, x, yy, w, align = 'left', cor = MUTED) =>
+      doc.font(BOLD).fontSize(7).fillColor(cor).text(String(t).toUpperCase(), x, yy, { width: w, align, characterSpacing: 0.7, lineBreak: false });
+    const texto = (t, x, yy, w, { align = 'left', bold = false, cor = INK, size = 9 } = {}) =>
+      doc.font(bold ? BOLD : REG).fontSize(size).fillColor(cor).text(String(t), x, yy, { width: w, align });
+    const altura = (t, w, bold = false, size = 9) => { doc.font(bold ? BOLD : REG).fontSize(size); return doc.heightOfString(String(t), { width: w }); };
+    const fio = (yy, cor = LINE, esp = 0.5, x1 = L, x2 = R) => doc.moveTo(x1, yy).lineTo(x2, yy).lineWidth(esp).strokeColor(cor).stroke();
+    const novaPagina = () => {
+      doc.addPage(); y = TOP;
+      rotulo(`${cfg.nome_loja} · Pedido Nº ${venda.numero} (continuação)`, L, y, W);
+      y += 24;
     };
-    const novaPaginaSe = (altura) => {
-      if (y + altura > 770) { doc.addPage(); y = 40; return true; }
-      return false;
-    };
+    const cabe = (h, aoQuebrar) => { if (y + h > LIMITE) { novaPagina(); if (aoQuebrar) aoQuebrar(); } };
 
-    // cabeçalho
+    // ── cabeçalho: logo à esquerda, número à direita ──
+    let logoOk = false;
     if (logoBuf) {
-      try { doc.image(logoBuf, (595 - 80) / 2, y, { fit: [80, 64], align: 'center' }); y += 70; } catch (_) { logoBuf = null; }
+      try { doc.image(logoBuf, L, y - 2, { width: 124 }); logoOk = true; } catch (_) { logoOk = false; }
     }
-    if (!logoBuf) {
-      doc.font('Times-Bold').fontSize(26).fillColor(INK).text(String(cfg.nome_loja).toUpperCase(), L, y, { width: W, align: 'center', characterSpacing: 6 });
-      y = doc.y + 2;
+    if (!logoOk) doc.font(BOLD).fontSize(18).fillColor(INK).text(String(cfg.nome_loja).toUpperCase(), L, y, { characterSpacing: 4, lineBreak: false });
+    rotulo('Pedido', L, y, W, 'right');
+    doc.font(BOLD).fontSize(18).fillColor(INK).text(`Nº ${venda.numero}`, L, y + 10, { width: W, align: 'right', lineBreak: false });
+    y += 46;
+    fio(y, INK, 1);
+    y += 18;
+
+    // ── dados do pedido (rótulo em cima, valor embaixo) ──
+    const colCli = { x: L, w: 262 }, colA = { x: L + 290, w: 92 }, colB = { x: L + 400, w: 99 };
+    const par = (col, yy, r, v, cor = INK) => { rotulo(r, col.x, yy, col.w); texto(v, col.x, yy + 11, col.w, { bold: true, cor }); };
+
+    rotulo('Cliente', colCli.x, y, colCli.w);
+    texto(venda.cliente_nome, colCli.x, y + 11, colCli.w, { bold: true });
+    let yc = y + 11 + altura(venda.cliente_nome, colCli.w, true) + 3;
+    const zap = venda.cliente_whatsapp ? venda.cliente_whatsapp.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '';
+    for (const linha of [zap && `WhatsApp ${zap}`, venda.cliente_endereco].filter(Boolean)) {
+      texto(linha, colCli.x, yc, colCli.w, { cor: MUTED });
+      yc += altura(linha, colCli.w) + 2;
     }
-    if (cfg.subtitulo) {
-      doc.font('Helvetica').fontSize(8).fillColor(ACC).text(String(cfg.subtitulo).toUpperCase(), L, y, { width: W, align: 'center', characterSpacing: 2 });
-      y = doc.y + 12;
-    } else y += 6;
-    linha(y); y += 16;
 
-    // título, número e data
-    doc.font('Helvetica-Bold').fontSize(16).fillColor(INK).text('PEDIDO', L, y);
-    doc.font('Helvetica-Bold').fontSize(12).fillColor(INK).text(`Nº ${venda.numero}`, L, y + 2, { width: W, align: 'right' });
-    y += 22;
-    doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(`Data: ${fmtDataBR(venda.data_venda)}`, L, y, { width: W, align: 'right' });
-    const sit = { paga: ['PAGO', '#2F7D4F'], parcial: ['PAGAMENTO PARCIAL', '#B8862B'], pendente: ['PAGAMENTO PENDENTE', '#B85C5C'], cancelada: ['CANCELADA', '#B85C5C'] }[venda.situacao];
-    if (sit) doc.font('Helvetica-Bold').fontSize(9).fillColor(sit[1]).text(sit[0], L, y, { characterSpacing: 1 });
-    y += 24;
+    const sit = {
+      paga: ['Paga', INK], parcial: ['Pagamento parcial', INK], pendente: ['Pendente', RED], cancelada: ['Cancelada', MUTED],
+    }[venda.situacao] || ['', INK];
+    par(colA, y, 'Data', fmtDataBR(venda.data_venda));
+    par(colB, y, 'Situação', sit[0], sit[1]);
+    let y2 = y + 34;
+    if (venda.vencimento && venda.saldo > 0 && venda.situacao !== 'cancelada') { par(colA, y2, 'Vencimento', fmtDataBR(venda.vencimento)); }
+    if (venda.origem) par(colB, y2, 'Origem', ORIGEM_ROTULO[venda.origem] || venda.origem);
+    const temLinha2 = (venda.vencimento && venda.saldo > 0 && venda.situacao !== 'cancelada') || venda.origem;
+    y = Math.max(yc, temLinha2 ? y2 + 24 : y + 24) + 18;
 
-    // cliente
-    secao('CLIENTE');
-    doc.font('Helvetica-Bold').fontSize(11).fillColor(INK).text(venda.cliente_nome, L, y, { width: W });
-    y = doc.y + 1;
-    const contato = [venda.cliente_whatsapp ? `WhatsApp: ${venda.cliente_whatsapp.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3')}` : '', venda.cliente_endereco].filter(Boolean).join('  ·  ');
-    if (contato) { doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(contato, L, y, { width: W }); y = doc.y; }
-    y += 14;
-
-    // itens
-    const col = { prod: L, qtd: L + 262, un: L + 300, unit: L + 330, sub: L + 420 };
-    const cabecalhoTabela = (titulos, xs, aligns) => {
-      doc.rect(L, y, W, 20).fill(BG);
-      titulos.forEach((t, i) => {
-        doc.font('Helvetica-Bold').fontSize(8).fillColor(INK).text(t, xs[i].x + 4, y + 6, { width: xs[i].w - 8, align: aligns[i] });
-      });
-      y += 20;
+    // ── itens ──
+    const colI = (() => { // # | produto | qtd | un | unitário | subtotal
+      const w = [22, 251, 36, 30, 76, 84]; let x = L; return w.map((ww) => { const c = { x, w: ww }; x += ww; return c; });
+    })();
+    const cabecalho = (titulos, cols, aligns) => {
+      titulos.forEach((t, i) => rotulo(t, cols[i].x + (aligns[i] === 'left' ? 0 : 0), y + 1, cols[i].w - (aligns[i] === 'right' ? 0 : 0), aligns[i]));
+      y += 14;
+      fio(y, INK, 0.9);
+      y += 1;
     };
-    const colsItens = [{ x: col.prod, w: 262 }, { x: col.qtd, w: 38 }, { x: col.un, w: 30 }, { x: col.unit, w: 90 }, { x: col.sub, w: 95 }];
-    const alItens = ['left', 'center', 'center', 'right', 'right'];
-    const titItens = ['PRODUTO', 'QTD', 'UN', 'UNIT. (R$)', 'SUBTOTAL'];
-    cabecalhoTabela(titItens, colsItens, alItens);
-    for (const it of venda.itens) {
-      const nome = `${it.nome}${it.variacao ? ` (${it.variacao})` : ''}`;
-      doc.font('Helvetica').fontSize(9);
-      const h = Math.max(doc.heightOfString(nome, { width: 254 }) + 10, 20);
-      if (novaPaginaSe(h + 20)) cabecalhoTabela(titItens, colsItens, alItens);
-      doc.font('Helvetica').fontSize(9).fillColor(INK);
-      doc.text(nome, colsItens[0].x + 4, y + 5, { width: 254 });
-      doc.text(String(it.qty), colsItens[1].x, y + 5, { width: colsItens[1].w, align: 'center' });
-      doc.text('Und', colsItens[2].x, y + 5, { width: colsItens[2].w, align: 'center' });
-      doc.text(fmtBRL(it.preco), colsItens[3].x, y + 5, { width: colsItens[3].w - 4, align: 'right' });
-      doc.text(fmtBRL(it.subtotal), colsItens[4].x, y + 5, { width: colsItens[4].w - 4, align: 'right' });
+    const titI = ['#', 'Produto', 'Qtd', 'Un', 'Unit.', 'Subtotal'];
+    const alI = ['left', 'left', 'right', 'center', 'right', 'right'];
+    cabecalho(titI, colI, alI);
+    venda.itens.forEach((it, idx) => {
+      const sub = it.variacao ? String(it.variacao).replace(/,\s*/g, ' · ') : '';
+      const h = altura(it.nome, colI[1].w - 8) + (sub ? altura(sub, colI[1].w - 8) + 1 : 0) + 14;
+      cabe(h + 2, () => cabecalho(titI, colI, alI));
+      const ty = y + 7;
+      texto(String(idx + 1).padStart(2, '0'), colI[0].x, ty, colI[0].w, { cor: MUTED });
+      texto(it.nome, colI[1].x, ty, colI[1].w - 8);
+      if (sub) texto(sub, colI[1].x, ty + altura(it.nome, colI[1].w - 8) + 1, colI[1].w - 8, { cor: MUTED });
+      texto(String(it.qty), colI[2].x, ty, colI[2].w, { align: 'right' });
+      texto('Und', colI[3].x, ty, colI[3].w, { align: 'center', cor: MUTED });
+      texto(fmtBRL(it.preco), colI[4].x, ty, colI[4].w, { align: 'right' });
+      texto(fmtBRL(it.subtotal), colI[5].x, ty, colI[5].w, { align: 'right' });
       y += h;
-      linha(y);
+      fio(y);
+    });
+    y += 20;
+
+    // ── forma de pagamento (esq.) e totais (dir.) lado a lado ──
+    const totais = [['Subtotal', fmtBRL(venda.subtotal)]];
+    if (venda.desconto > 0) totais.push(['Desconto', `- ${fmtBRL(venda.desconto)}`]);
+    if (venda.taxa_entrega > 0) totais.push(['Entrega', fmtBRL(venda.taxa_entrega)]);
+    const BX = L + 269, BW = W - 269;
+    const alturaTotais = totais.length * 18 + 2 + 20 + 18 + 12 + 40;
+    cabe(alturaTotais);
+    const y0 = y;
+
+    // esquerda
+    let yl = y0;
+    const formas = [];
+    if (cfg.pix_chave) formas.push(['Chave Pix', cfg.pix_chave]);
+    if (cfg.pix_titular) formas.push(['Titular', cfg.pix_titular]);
+    if (cfg.mp_link) formas.push(['Mercado Pago', cfg.mp_link]);
+    if (formas.length) {
+      rotulo('Forma de pagamento', L, yl, 240); yl += 13;
+      for (const [r, v] of formas) {
+        texto(r, L, yl, 70, { cor: MUTED });
+        texto(v, L + 74, yl, 166);
+        yl += Math.max(altura(v, 166), 12) + 4;
+      }
     }
-    y += 12;
 
-    // totais
-    const par = (rotulo, valor, { bold = false, cor = INK, tam = 9.5 } = {}) => {
-      novaPaginaSe(18);
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(tam).fillColor(cor);
-      doc.text(rotulo, L + 290, y, { width: 120 });
-      doc.text(valor, L + 410, y, { width: 105, align: 'right' });
-      y += tam + 7;
-    };
-    par('Subtotal:', fmtBRL(venda.subtotal));
-    if (venda.desconto > 0) par('Desconto:', `- ${fmtBRL(venda.desconto)}`);
-    if (venda.taxa_entrega > 0) par('Taxa de entrega:', fmtBRL(venda.taxa_entrega));
-    linha(y - 2, INK); y += 4;
-    par('Total da venda:', fmtBRL(venda.total), { bold: true, tam: 11 });
-    par('Total pago:', fmtBRL(venda.pago));
-    par('Saldo restante:', fmtBRL(venda.saldo), { bold: true, cor: venda.saldo > 0 && venda.situacao !== 'cancelada' ? '#B85C5C' : '#2F7D4F', tam: 10.5 });
-    if (venda.vencimento && venda.saldo > 0) par('Vencimento do saldo:', fmtDataBR(venda.vencimento), { cor: MUTED, tam: 9 });
-    y += 10;
+    // direita
+    let yr = y0;
+    for (const [r, v] of totais) { texto(r, BX, yr, 120, { cor: MUTED }); texto(v, BX + 100, yr, BW - 100, { align: 'right' }); yr += 18; }
+    fio(yr - 2, INK, 0.9, BX, R); yr += 4;
+    texto('Total da venda', BX, yr, 120, { bold: true }); texto(fmtBRL(venda.total), BX + 100, yr, BW - 100, { bold: true, align: 'right' }); yr += 18;
+    texto('Pago', BX, yr, 120, { cor: MUTED }); texto(fmtBRL(venda.pago), BX + 100, yr, BW - 100, { align: 'right' }); yr += 22;
 
-    // histórico de pagamentos
-    novaPaginaSe(60);
-    secao('HISTÓRICO DE PAGAMENTOS');
+    // faixa do saldo: preta, com a "risca" vermelha da marca quando há valor a receber
+    const aberta = venda.situacao !== 'cancelada' && venda.saldo > 0;
+    if (venda.situacao === 'cancelada') {
+      doc.rect(BX, yr, BW, 38).lineWidth(0.9).strokeColor(MUTED).stroke();
+      rotulo('Venda cancelada', BX + 14, yr + 15, BW - 28, 'left', MUTED);
+    } else {
+      doc.rect(BX, yr, BW, 38).fill(INK);
+      if (aberta) doc.rect(BX, yr, 3, 38).fill(RED);
+      rotulo(aberta ? 'Saldo restante' : 'Quitado', BX + 14, yr + 15, 110, 'left', '#FFFFFF');
+      doc.font(BOLD).fontSize(18).fillColor('#FFFFFF').text(fmtBRL(venda.saldo), BX + 100, yr + 10, { width: BW - 114, align: 'right', lineBreak: false });
+    }
+    yr += 38;
+    y = Math.max(yl, yr) + 26;
+
+    // ── histórico de pagamentos ──
+    cabe(70);
+    rotulo('Histórico de pagamentos', L, y, W); y += 14;
     const pagamentos = venda.pagamentos || [];
     if (!pagamentos.length) {
-      doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Nenhum pagamento registrado.', L, y, { width: W });
-      y = doc.y + 12;
+      texto('Nenhum pagamento registrado.', L, y, W, { cor: MUTED }); y += 22;
     } else {
-      const colsPg = [{ x: L, w: 110 }, { x: L + 110, w: 250 }, { x: L + 360, w: 155 }];
-      const titPg = ['DATA', 'MEIO', 'VALOR'];
-      const alPg = ['left', 'left', 'right'];
-      cabecalhoTabela(titPg, colsPg, alPg);
+      const colP = [{ x: L, w: 90 }, { x: L + 90, w: 130 }, { x: L + 220, w: 175 }, { x: L + 395, w: 104 }];
+      const titP = ['Data', 'Meio', 'Observação', 'Valor'];
+      const alP = ['left', 'left', 'left', 'right'];
+      cabecalho(titP, colP, alP);
       for (const p of pagamentos) {
-        if (novaPaginaSe(40)) cabecalhoTabela(titPg, colsPg, alPg);
-        const cor = p.estornado ? '#9A9A9A' : INK;
-        doc.font('Helvetica').fontSize(9).fillColor(cor);
-        doc.text(fmtDataBR(p.data), colsPg[0].x + 4, y + 5, { width: colsPg[0].w - 8 });
-        doc.text(`${p.meio}${p.estornado ? ' (estornado)' : ''}${p.observacao ? ` - ${p.observacao}` : ''}`, colsPg[1].x + 4, y + 5, { width: colsPg[1].w - 8 });
-        doc.text(fmtBRL(p.valor), colsPg[2].x, y + 5, { width: colsPg[2].w - 4, align: 'right' });
-        y += 20;
-        linha(y);
-      }
-      y += 8;
-      doc.font('Helvetica-Bold').fontSize(9.5).fillColor(INK).text(`Total pago: ${fmtBRL(venda.pago)}`, L, y, { width: W, align: 'right' });
-      y += 24;
-    }
-
-    // forma de pagamento
-    const formas = [];
-    if (cfg.mp_link) formas.push(`Mercado Pago: ${cfg.mp_link}`);
-    if (cfg.pix_chave) formas.push(`Chave Pix: ${cfg.pix_chave}`);
-    if (cfg.pix_titular) formas.push(cfg.pix_titular);
-    if (formas.length) {
-      novaPaginaSe(20 + formas.length * 14);
-      secao('FORMA DE PAGAMENTO');
-      for (const f of formas) {
-        doc.font('Helvetica').fontSize(9).fillColor(INK).text(f, L, y, { width: W });
-        y = doc.y + 2;
+        cabe(26, () => cabecalho(titP, colP, alP));
+        const cor = p.estornado ? MUTED : INK;
+        const obs = [p.estornado ? 'Estornado' : '', p.observacao].filter(Boolean).join(' · ');
+        const h = Math.max(altura(obs || ' ', colP[2].w - 8), 9) + 14;
+        texto(fmtDataBR(p.data), colP[0].x, y + 7, colP[0].w, { cor });
+        texto(p.meio, colP[1].x, y + 7, colP[1].w - 8, { cor });
+        texto(obs, colP[2].x, y + 7, colP[2].w - 8, { cor: MUTED });
+        texto(fmtBRL(p.valor), colP[3].x, y + 7, colP[3].w, { align: 'right', cor });
+        if (p.estornado) fio(y + 11.5, MUTED, 0.5, colP[3].x + colP[3].w - doc.widthOfString(fmtBRL(p.valor)), R);
+        y += h; fio(y);
       }
       y += 12;
     }
 
-    // observações
-    novaPaginaSe(50);
-    secao('OBSERVAÇÕES');
-    doc.font('Helvetica').fontSize(9).fillColor(INK).text(venda.observacoes || ' ', L, y, { width: W });
-    y = Math.max(doc.y, y + 14) + 26;
-
-    // assinaturas
-    novaPaginaSe(60);
-    y += 24;
-    linha(y, INK);
-    doc.moveTo(L + 290, y).lineTo(R, y).lineWidth(0.7).strokeColor(INK).stroke();
-    doc.font('Helvetica').fontSize(8).fillColor(MUTED);
-    doc.text('Assinatura do Cliente', L, y + 4, { width: 225, align: 'center' });
-    doc.text('Assinatura do Vendedor', L + 290, y + 4, { width: 225, align: 'center' });
-    y += 28;
-
-    if (cfg.rodape) {
-      doc.font('Helvetica').fontSize(8).fillColor(MUTED).text(cfg.rodape, L, y, { width: W, align: 'center' });
+    // ── observações (só quando houver) ──
+    if (venda.observacoes) {
+      const h = altura(venda.observacoes, W);
+      cabe(h + 34);
+      y += 10;
+      rotulo('Observações', L, y, W); y += 13;
+      texto(venda.observacoes, L, y, W);
+      y += h + 14;
     }
-    // rodapé na última página
+
+    // ── assinaturas (no pé da página quando sobra espaço) ──
+    cabe(80);
+    y = Math.max(y + 36, 690);
+    const wa = 220;
+    fio(y, INK, 0.7, L, L + wa); fio(y, INK, 0.7, R - wa, R);
+    rotulo('Cliente', L, y + 6, wa); rotulo('Vendedor', R - wa, y + 6, wa);
+    if (cfg.rodape) texto(cfg.rodape, L, y + 34, W, { align: 'center', cor: MUTED });
+
+    // ── rodapé em todas as páginas ──
     const gerado = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
-    const fim = [cfg.nome_loja, cfg.subtitulo, cfg.documento].filter(Boolean).join(' — ');
-    doc.font('Helvetica').fontSize(7).fillColor('#9A9A9A').text(`${fim} — gerado em ${gerado}`, L, 790, { width: W, align: 'center', lineBreak: false });
+    const ident = [cfg.nome_loja, cfg.subtitulo, cfg.documento, cfg.telefone].filter(Boolean).join('  ·  ');
+    const paginas = doc.bufferedPageRange();
+    for (let i = 0; i < paginas.count; i++) {
+      doc.switchToPage(paginas.start + i);
+      fio(800, LINE, 0.5);
+      doc.font(REG).fontSize(7).fillColor(MUTED).text(ident, L, 808, { width: 340, lineBreak: false });
+      doc.font(REG).fontSize(7).fillColor(MUTED).text(`Pedido ${venda.numero}  ·  Gerado em ${gerado}  ·  Página ${i + 1} de ${paginas.count}`, L + 240, 808, { width: W - 240, align: 'right', lineBreak: false });
+    }
     doc.end();
   });
 }
