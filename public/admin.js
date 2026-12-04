@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'],['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -99,12 +99,12 @@
   window.trocarAba = function (aba) {
     const menu = aba === 'form' || aba === 'lote' ? 'lista' : aba;
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === menu));
-    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
     const T = {
       painel: ['Painel inicial', 'Visão geral da loja'], lista: ['Produtos', 'Catálogo e estoque'],
       form: ['Produto', 'Cadastro e edição'], lote: ['Importar planilha', 'Cadastro em lote'],
       vendas: ['Vendas', 'Pedidos, pagamentos e recibos'], clientes: ['Clientes', 'Cadastro e histórico'],
-      config: ['Configurações', 'Dados da loja e do recibo'],
+      config: ['Configurações', 'Dados da loja, recibo e backup'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
     }[aba] || ['Painel', ''];
     $('pgTitulo').textContent = T[0];
     $('pgSub').textContent = T[1];
@@ -117,6 +117,111 @@
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const pnData = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '');
   const ORIGEM_PN = { site: 'Site', whatsapp: 'WhatsApp', instagram: 'Instagram', presencial: 'Presencial', outro: 'Outro' };
+
+
+  /* ── RELATÓRIOS ── */
+  let rpPeriodo = 'mes';
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const CAT_RP = { cosmeticos: 'Cosméticos', confeccao: 'Confecção', kit: 'Kit', outros: 'Sem categoria' };
+  function intervalo() {
+    const h = new Date(); const y = h.getFullYear(), m = h.getMonth();
+    if (rpPeriodo === 'ant') return [iso(new Date(y, m - 1, 1)), iso(new Date(y, m, 0))];
+    if (rpPeriodo === '3m') return [iso(new Date(y, m - 2, 1)), iso(h)];
+    if (rpPeriodo === 'ano') return [iso(new Date(y, 0, 1)), iso(h)];
+    if (rpPeriodo === 'per') return [$('rpDe').value, $('rpAte').value];
+    return [iso(new Date(y, m, 1)), iso(h)];
+  }
+  window.abrirRelatorios = function () {
+    trocarAba('relatorios');
+    document.querySelectorAll('#rpChips button').forEach((b) => { b.onclick = () => {
+      rpPeriodo = b.dataset.p;
+      document.querySelectorAll('#rpChips button').forEach((x) => x.classList.toggle('on', x === b));
+      $('rpRange').classList.toggle('hidden', rpPeriodo !== 'per');
+      if (rpPeriodo !== 'per') carregarRelatorios();
+    }; });
+    if (!$('rpDe').value) { const [a, b] = [iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), iso(new Date())]; $('rpDe').value = a; $('rpAte').value = b; }
+    carregarRelatorios();
+  };
+  window.carregarRelatorios = async function () {
+    const box = $('relConteudo');
+    const [de, ate] = intervalo();
+    if (!de || !ate) { box.innerHTML = '<p class="msg">Escolha as duas datas.</p>'; return; }
+    box.innerHTML = '<p class="hint">Carregando...</p>';
+    try { box.innerHTML = renderRelatorio(await api(`/relatorios?de=${de}&ate=${ate}`)); }
+    catch (e) { box.innerHTML = `<p class="msg">Erro ao carregar: ${esc(e.message)}</p>`; }
+  };
+  function renderRelatorio(d) {
+    const r = d.resumo;
+    const lin = (arr, fn, vazio) => (arr.length ? arr.map(fn).join('') : `<div class="pn-vazio">${vazio}</div>`);
+    const kpis = `<div class="kpis k4">
+      <div class="kpi destaque"><small>Vendas no período</small><strong>${brl(r.vendas_total)}</strong><span>${r.vendas_qtd} venda(s) · ${r.unidades} un.</span></div>
+      <div class="kpi"><small>Ticket médio</small><strong>${brl(r.ticket_medio)}</strong><span>por venda</span></div>
+      <div class="kpi"><small>Lucro bruto</small><strong>${r.lucro === null ? '—' : brl(r.lucro)}</strong><span>${r.margem === null ? 'cadastre o custo dos produtos' : `margem de ${String(r.margem).replace('.', ',')}%`}</span></div>
+      <div class="kpi"><small>Descontos dados</small><strong>${brl(r.descontos)}</strong><span>entregas cobradas: ${brl(r.entregas)}</span></div>
+    </div>`;
+    const aviso = r.itens_sem_custo && r.lucro !== null
+      ? `<div class="rp-aviso">${r.itens_sem_custo} item(ns) vendido(s) sem custo cadastrado ficaram fora do cálculo de lucro. O lucro é dos itens, antes de descontos e entrega.</div>` : '';
+
+    const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    const base = new Date(`${d.ate}T12:00:00`); const serie = [];
+    for (let i = 11; i >= 0; i--) {
+      const dt = new Date(base.getFullYear(), base.getMonth() - i, 1);
+      const ch = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const a = d.meses.find((x) => x.mes === ch);
+      serie.push({ rot: MES[dt.getMonth()], total: a ? a.total : 0, atual: i === 0 });
+    }
+    const max = Math.max(...serie.map((x) => x.total), 1);
+    const graf = `<div class="bars">${serie.map((x) => `<div class="bar-col ${x.atual ? 'atual' : ''}" title="${brl(x.total)}"><div class="b" style="height:${Math.max((x.total / max) * 100, 2)}%"></div><span>${x.rot}</span></div>`).join('')}</div>`;
+
+    const prod = d.produtos.length ? `<table class="rp-tab"><thead><tr><th>Produto</th><th class="r">Qtd</th><th class="r">Receita</th><th class="r">Lucro</th></tr></thead><tbody>${d.produtos.map((p, i) =>
+      `<tr><td>${i + 1}. ${esc(p.nome)}</td><td class="r">${p.qtd}</td><td class="r">${brl(p.receita)}</td><td class="r">${p.lucro === null ? '—' : brl(p.lucro)}${p.lucro !== null && !p.tem_custo ? '*' : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="pn-vazio">Sem vendas no período.</div>';
+    const cli = d.clientes.length ? `<table class="rp-tab"><thead><tr><th>Cliente</th><th class="r">Vendas</th><th class="r">Total</th></tr></thead><tbody>${d.clientes.map((c, i) =>
+      `<tr><td>${i + 1}. ${esc(c.nome)}<small>última compra em ${pnData(c.ultima)}</small></td><td class="r">${c.vendas}</td><td class="r">${brl(c.total)}</td></tr>`).join('')}</tbody></table>` : '<div class="pn-vazio">Sem vendas no período.</div>';
+    const cats = lin(d.categorias, (c) => `<div class="pn-item"><div><strong>${esc(CAT_RP[c.categoria] || c.categoria)}</strong><small>${c.qtd} un.</small></div><div class="v">${brl(c.receita)}</div></div>`, 'Sem vendas no período.');
+    const orig = lin(d.origens, (o) => `<div class="pn-item"><div><strong>${esc(ORIGEM_PN[o.origem] || o.origem)}</strong><small>${o.qtd} venda(s)</small></div><div class="v">${brl(o.total)}</div></div>`, 'Sem vendas no período.');
+    const meios = lin(d.meios, (m) => `<div class="pn-item"><div><strong>${esc(m.meio)}</strong><small>${m.qtd} pagamento(s)</small></div><div class="v">${brl(m.total)}</div></div>`, 'Nenhum pagamento no período.');
+    const par = d.parados.itens.length
+      ? `<p class="hint" style="margin-bottom:8px;">${d.parados.total} produto(s) com estoque sem vender há 60 dias · ${brl(d.parados.valor)} parados</p>` + d.parados.itens.map((p) => `<div class="pn-item clic" onclick="editarProduto(${p.id})"><div><strong>${esc(p.nome)}</strong><small>${p.estoque} un. em estoque</small></div><div class="v">${brl(p.parado)}</div></div>`).join('')
+      : '<div class="pn-vazio">Nenhum produto parado. Bom sinal.</div>';
+
+    return `<p class="hint" style="margin-bottom:12px;">${pnData(d.de)} a ${pnData(d.ate)}. Vendas canceladas não entram.</p>${kpis}${aviso}
+      <div class="pn-grid">
+        <div class="pn-card wide"><h3>Vendas por mês · 12 meses até ${pnData(d.ate)}</h3>${graf}</div>
+        <div class="pn-card wide"><h3>Produtos mais vendidos</h3>${prod}</div>
+        <div class="pn-card wide"><h3>Melhores clientes</h3>${cli}</div>
+        <div class="pn-card"><h3>Por categoria</h3>${cats}</div>
+        <div class="pn-card"><h3>Por origem da venda</h3>${orig}</div>
+        <div class="pn-card"><h3>Recebido por forma de pagamento</h3>${meios}</div>
+        <div class="pn-card"><h3>Estoque parado</h3>${par}</div>
+      </div>`;
+  }
+
+  /* ── BACKUP ── */
+  window.baixarBackup = async function (tipo) {
+    const msg = $('bkMsg'); msg.textContent = 'Gerando backup...';
+    try {
+      const d = await api('/backup');
+      const dia = new Date().toISOString().slice(0, 10);
+      if (tipo === 'json') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }));
+        a.download = `nimari-backup-${dia}.json`; document.body.appendChild(a); a.click(); a.remove();
+      } else {
+        if (!window.XLSX) throw new Error('Biblioteca de planilha não carregou.');
+        const wb = XLSX.utils.book_new();
+        const add = (nome, linhas) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas.length ? linhas : [{}]), nome);
+        add('Produtos', d.produtos.map((p) => ({ codigo: p.sku, nome: p.nome, categoria: p.categoria, subcategoria: p.subcategoria, marca: p.marca, preco: Number(p.preco), custo: p.custo ?? '', estoque: p.estoque ?? '', ativo: p.ativo ? 'Sim' : 'Não', variacoes: JSON.stringify(p.variacoes || []) })));
+        add('Clientes', d.clientes_loja.map((c) => ({ nome: c.nome, whatsapp: c.whatsapp, endereco: c.endereco })));
+        add('Vendas', d.pedidos_loja.map((v) => ({ numero: String(v.id).padStart(4, '0'), data: String(v.data_venda || '').slice(0, 10), cliente: v.cliente_nome, whatsapp: v.cliente_whatsapp, origem: v.origem, status: v.status, subtotal: Number(v.subtotal), desconto: Number(v.desconto || 0), entrega: Number(v.taxa_entrega || 0), total: Number(v.total), vencimento: String(v.vencimento || '').slice(0, 10), observacoes: v.observacoes || '' })));
+        add('Itens das vendas', d.pedidos_loja.flatMap((v) => (v.itens || []).map((i) => ({ venda: String(v.id).padStart(4, '0'), produto: i.nome, variacao: i.variacao || '', qtd: i.qty, preco: i.preco, subtotal: i.subtotal, custo: i.custo ?? '' }))));
+        add('Pagamentos', d.pagamentos_loja.map((p) => ({ venda: String(p.venda_id).padStart(4, '0'), data: String(p.data || '').slice(0, 10), meio: p.meio, valor: Number(p.valor), estornado: p.estornado ? 'Sim' : 'Não', observacao: p.observacao || '' })));
+        XLSX.writeFile(wb, `nimari-backup-${dia}.xlsx`);
+      }
+      try { localStorage.setItem('nimari_ultimo_backup', new Date().toISOString()); } catch (_) { /* sem storage */ }
+      msg.textContent = `Backup baixado: ${d.contagem.produtos} produtos, ${d.contagem.clientes_loja} clientes, ${d.contagem.pedidos_loja} vendas, ${d.contagem.pagamentos_loja} pagamentos.`;
+      $('bkUltimo').textContent = `Último backup baixado neste aparelho: ${new Date().toLocaleString('pt-BR')}.`;
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
 
   window.abrirPainel = async function () {
     trocarAba('painel');
@@ -200,7 +305,7 @@
     ].join('') || '<div class="pn-vazio">Estoque em dia.</div>';
 
     return `
-      <p class="hello">${esc(hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1))}</p>
+      <p class="hello">${esc(hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1))} · <a href="#" onclick="abrirRelatorios();return false" style="color:inherit;text-decoration:underline">ver relatórios completos</a></p>
       ${kpis}
       <div class="pn-grid">
         <div class="pn-card"><h3>Vendas · últimos 6 meses</h3>${grafico}</div>
@@ -281,7 +386,7 @@
   function limparForm() {
     editId = null;
     imagens = [];
-    ['f-nome', 'f-preco', 'f-antigo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp'].forEach((id) => ($(id).value = ''));
+    ['f-nome', 'f-preco', 'f-antigo', 'f-custo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp'].forEach((id) => ($(id).value = ''));
     $('f-cat').value = 'cosmeticos';
     syncSubs('');
     $('f-badge').value = 'none';
@@ -298,7 +403,7 @@
   window.novoProduto = function () {
     limparForm();
     $('formTitulo').textContent = 'Novo produto';
-    $('tabForm').textContent = 'Novo produto';
+    const _tf = $('tabForm'); if (_tf) _tf.textContent = 'Novo produto';
     $('btnExcluir').classList.add('hidden');
     trocarAba('form');
   };
@@ -311,6 +416,7 @@
     $('f-nome').value = p.nome || '';
     $('f-preco').value = numToInput(p.preco);
     $('f-antigo').value = numToInput(p.preco_antigo);
+    $('f-custo').value = numToInput(p.custo);
     $('f-cat').value = p.categoria || 'cosmeticos';
     syncSubs(p.subcategoria || '');
     $('f-badge').value = p.badge || 'none';
@@ -325,7 +431,7 @@
     variacoes = (Array.isArray(p.variacoes) ? p.variacoes : []).map((v) => ({ tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? '' }));
     renderVariacoes();
     $('formTitulo').textContent = `Editando #${p.id} · ${p.sku}`;
-    $('tabForm').textContent = 'Editando produto';
+    const _tf = $('tabForm'); if (_tf) _tf.textContent = 'Editando produto';
     $('btnExcluir').classList.remove('hidden');
     trocarAba('form');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -388,6 +494,7 @@
       nome,
       preco: $('f-preco').value.trim(),
       preco_antigo: $('f-antigo').value.trim(),
+      custo: $('f-custo').value.trim(),
       categoria: $('f-cat').value,
       subcategoria: $('f-sub').value,
       badge: $('f-badge').value,
@@ -459,6 +566,7 @@
             nome: p.nome,
             preco: Number(p.preco),
             preco_antigo: p.preco_antigo ?? '',
+            custo: p.custo ?? '',
             categoria: p.categoria,
             subcategoria: p.subcategoria || '',
             marca: p.marca || '',
@@ -503,6 +611,7 @@
               nome: String(r.nome || r.name || '').trim(),
               preco: r.preco !== '' ? r.preco : r.price ?? 0,
               preco_antigo: r.preco_antigo ?? r.priceOld ?? '',
+              custo: r.custo ?? '',
               categoria: String(r.categoria || 'cosmeticos').trim(),
               subcategoria: String(r.subcategoria || '').trim(),
               marca: String(r.marca || '').trim(),
@@ -1224,6 +1333,7 @@
 
   window.abrirConfig = async function () {
     trocarAba('config');
+    try { const u = localStorage.getItem('nimari_ultimo_backup'); $('bkUltimo').textContent = u ? `Último backup baixado neste aparelho: ${new Date(u).toLocaleString('pt-BR')}.` : 'Nenhum backup baixado neste aparelho ainda.'; } catch (_) { /* sem storage */ }
     $('cfgMsg').textContent = '';
     try {
       const c = await api('/configuracoes');

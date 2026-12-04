@@ -165,6 +165,25 @@
     .bar-col.atual .b { background: var(--acc2); }
     .bar-col span { font-size: .68rem; color: var(--mut); }
     .bar-col em { font-style: normal; font-size: .66rem; color: var(--txt); white-space: nowrap; }
+    /* relatórios */
+    .rp-bar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+    .rp-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    .rp-chips button { flex: 0 0 auto; background: var(--card); border: 1px solid var(--line); color: var(--mut); border-radius: 999px; padding: 7px 14px; font-size: .82rem; cursor: pointer; font-family: inherit; }
+    .rp-chips button.on { background: var(--ink, #f3ece9); color: #1a1a1a; border-color: transparent; font-weight: 600; }
+    .rp-range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--mut); font-size: .85rem; }
+    .rp-range input { width: auto; }
+    .kpis.k4 { grid-template-columns: repeat(4, 1fr); }
+    @media (max-width: 800px) { .kpis.k4 { grid-template-columns: repeat(2, 1fr); } }
+    .rp-tab { width: 100%; border-collapse: collapse; font-size: .86rem; }
+    .rp-tab, .rp-tab th, .rp-tab td { border: 0; background: transparent; }
+    .rp-tab td { border-top: 1px solid var(--line); }
+    .rp-tab th, .rp-tab td { padding-left: 0; }
+    .rp-tab th { text-align: left; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--mut); font-weight: 600; padding: 0 0 8px; }
+    .rp-tab td { padding: 8px 0; vertical-align: top; }
+    .rp-tab .r { text-align: right; white-space: nowrap; padding-left: 10px; }
+    .rp-tab td small { display: block; color: var(--mut); font-size: .74rem; }
+    .rp-aviso { background: rgba(184,134,43,.12); border: 1px solid rgba(184,134,43,.4); color: #e7c477; border-radius: 10px; padding: 10px 14px; font-size: .84rem; margin-bottom: 16px; }
+    .pn-card.wide { grid-column: 1 / -1; }
     .tag-st { font-size: .64rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #3a3336; }
     .tag-st.zero { background: #8f2d2d; } .tag-st.low { background: #b8862b; }
     .hello { color: var(--mut); font-size: .9rem; margin: -10px 0 18px; }
@@ -181,6 +200,7 @@
     <button type="button" class="nav-item" data-tab="vendas" onclick="abrirVendas()"><svg viewBox="0 0 24 24"><path d="M6 6h15l-1.6 8.5a2 2 0 0 1-2 1.5H9a2 2 0 0 1-2-1.6L5 3H2"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Vendas</span><span class="pill on hidden badge-vendas">0</span></button>
     <button type="button" class="nav-item" data-tab="lista" onclick="trocarAba('lista')"><svg viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg><span>Produtos</span></button>
     <button type="button" class="nav-item" data-tab="clientes" onclick="abrirClientes()"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg><span>Clientes</span></button>
+    <button type="button" class="nav-item" data-tab="relatorios" onclick="abrirRelatorios()"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Relatórios</span></button>
     <button type="button" class="nav-item" data-tab="config" onclick="abrirConfig()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Configurações</span></button>
     <div class="spacer"></div>
     <div class="sep"></div>
@@ -242,6 +262,7 @@
         <div class="full"><label for="f-nome">Nome *</label><input id="f-nome" maxlength="200"></div>
         <div><label for="f-preco">Preço (R$) *</label><input id="f-preco" placeholder="59,90" inputmode="decimal"></div>
         <div><label for="f-antigo">Preço antigo (opcional)</label><input id="f-antigo" placeholder="79,90" inputmode="decimal"><div class="hint">Se maior que o preço, aparece riscado.</div></div>
+        <div><label for="f-custo">Custo (R$) — só você vê</label><input id="f-custo" placeholder="30,00" inputmode="decimal"><div class="hint">Quanto você paga pelo produto. Usado para calcular lucro e margem nos Relatórios.</div></div>
         <div><label for="f-cat">Categoria</label>
           <select id="f-cat" onchange="syncSubs()">
             <option value="cosmeticos">Cosméticos</option>
@@ -426,6 +447,29 @@
       </div>
       <div style="margin-top:16px;"><button type="button" class="btn" onclick="salvarConfig()">Salvar configurações</button></div>
       <div id="cfgMsg" class="msg"></div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:26px 0 18px;">
+      <h3 style="margin-bottom:6px;">Backup dos dados</h3>
+      <p class="hint" style="margin-bottom:12px;">Baixe uma cópia de produtos, clientes, vendas, pagamentos e configurações. Recomendado uma vez por semana. As fotos ficam guardadas no Cloudflare R2.<br><span id="bkUltimo"></span></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" class="btn sec" onclick="baixarBackup('xlsx')">Baixar planilha (.xlsx)</button>
+        <button type="button" class="btn sec" onclick="baixarBackup('json')">Baixar backup completo (.json)</button>
+      </div>
+      <div id="bkMsg" class="msg"></div>
+    </div>
+
+    <!-- RELATÓRIOS -->
+    <div id="aba-relatorios" class="hidden">
+      <div class="rp-bar">
+        <div class="rp-chips" id="rpChips">
+          <button type="button" data-p="mes" class="on">Este mês</button>
+          <button type="button" data-p="ant">Mês anterior</button>
+          <button type="button" data-p="3m">3 meses</button>
+          <button type="button" data-p="ano">Este ano</button>
+          <button type="button" data-p="per">Período</button>
+        </div>
+        <div class="rp-range hidden" id="rpRange"><input type="date" id="rpDe"><span>até</span><input type="date" id="rpAte"><button type="button" class="btn sm" onclick="carregarRelatorios()">Aplicar</button></div>
+      </div>
+      <div id="relConteudo"><p class="hint">Carregando...</p></div>
     </div>
 
     <!-- LOTE -->
@@ -459,6 +503,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=9"></script>
+<script src="admin.js?v=10"></script>
 </body>
 </html>

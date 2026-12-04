@@ -109,6 +109,7 @@ ALTER TABLE produtos
   ADD COLUMN IF NOT EXISTS marca TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS preco NUMERIC(10,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS preco_antigo NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS custo NUMERIC(10,2),
   ADD COLUMN IF NOT EXISTS badge TEXT NOT NULL DEFAULT 'none',
   ADD COLUMN IF NOT EXISTS imagem TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS imagens JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -400,6 +401,7 @@ function readFields(body) {
     ['marca', ['marca']],
     ['preco', ['preco', 'price']],
     ['preco_antigo', ['preco_antigo', 'priceOld']],
+    ['custo', ['custo', 'cost']],
     ['badge', ['badge']],
     ['imagem', ['imagem']],
     ['imagens', ['imagens']],
@@ -490,6 +492,10 @@ function validateProduct(f, opts = {}) {
   const old = hasOld ? parsePrice(f.preco_antigo) : 0;
   const preco_antigo = old > preco ? old : null;
 
+  const temCusto = f.custo !== undefined && f.custo !== null && String(f.custo).trim() !== '';
+  const custo = temCusto ? parsePrice(f.custo) : null;
+  if (custo !== null && (custo < 0 || custo > 999999.99)) throw new ValidationError('Custo fora do intervalo permitido.');
+
   const badgeRaw = text(f.badge || 'none', 20).toLowerCase();
   const badge = BADGES.has(badgeRaw) ? badgeRaw : 'none';
 
@@ -530,6 +536,7 @@ function validateProduct(f, opts = {}) {
     marca: text(f.marca, 100),
     preco,
     preco_antigo,
+    custo,
     badge,
     imagem,
     imagens,
@@ -551,6 +558,7 @@ function rowToFields(row) {
     marca: row.marca || '',
     preco: row.preco,
     preco_antigo: row.preco_antigo,
+    custo: row.custo,
     badge: row.badge || 'none',
     imagem: row.imagem || '',
     imagens: Array.isArray(row.imagens) ? row.imagens : [],
@@ -576,11 +584,13 @@ function mergeForUpdate(row, patch) {
 }
 
 // Mantém compatibilidade com produto.html / app.js (nomes antigos e novos)
-function serialize(row) {
+function serialize(row, admin = false) {
+  const { custo, ...pub } = row; // custo nunca vai para a vitrine
   const preco = Number(row.preco) || 0;
   const antigo = row.preco_antigo == null ? null : Number(row.preco_antigo);
   return {
-    ...row,
+    ...pub,
+    ...(admin ? { custo: custo == null ? null : Number(custo) } : {}),
     preco,
     preco_antigo: antigo,
     imagens: Array.isArray(row.imagens) ? row.imagens : [],
@@ -598,12 +608,12 @@ function serialize(row) {
 
 const INSERT_SQL = `
   INSERT INTO produtos
-    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque, variacoes)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::jsonb)`;
+    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque, variacoes, custo)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::jsonb,$17)`;
 
 const insertValues = (p) => [
   p.sku, p.nome, p.descricao, p.categoria, p.subcategoria, p.marca, p.preco, p.preco_antigo,
-  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque, JSON.stringify(p.variacoes),
+  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque, JSON.stringify(p.variacoes), p.custo,
 ];
 
 // ==========================================
@@ -622,7 +632,8 @@ app.get(
       ? 'SELECT * FROM produtos ORDER BY id DESC'
       : 'SELECT * FROM produtos WHERE ativo = TRUE ORDER BY id DESC';
     const { rows } = await pool.query(sql);
-    res.json(rows.map(serialize));
+    const admin = Boolean(getSession(req));
+    res.json(rows.map((r) => serialize(r, admin)));
   })
 );
 
@@ -632,7 +643,7 @@ app.post(
   wrap(async (req, res) => {
     const p = validateProduct(readFields(req.body));
     const { rows } = await pool.query(`${INSERT_SQL} RETURNING *`, insertValues(p));
-    res.status(201).json(serialize(rows[0]));
+    res.status(201).json(serialize(rows[0], true));
   })
 );
 
@@ -695,6 +706,7 @@ app.post(
              marca = CASE WHEN EXCLUDED.marca <> '' THEN EXCLUDED.marca ELSE produtos.marca END,
              preco = EXCLUDED.preco,
              preco_antigo = COALESCE(EXCLUDED.preco_antigo, produtos.preco_antigo),
+             custo = COALESCE(EXCLUDED.custo, produtos.custo),
              badge = CASE WHEN EXCLUDED.badge <> 'none' THEN EXCLUDED.badge ELSE produtos.badge END,
              imagem = CASE WHEN EXCLUDED.imagem <> '' THEN EXCLUDED.imagem ELSE produtos.imagem END,
              imagens = CASE WHEN jsonb_array_length(EXCLUDED.imagens) > 0 THEN EXCLUDED.imagens ELSE produtos.imagens END,
@@ -710,7 +722,7 @@ app.post(
         );
         const { inserted, ...row } = r.rows[0];
         if (inserted) criados += 1;
-        out.push(serialize(row));
+        out.push(serialize(row, true));
       }
       await client.query('COMMIT');
       res.status(201).json({
@@ -746,12 +758,12 @@ const updateProduct = wrap(async (req, res) => {
     `UPDATE produtos SET
        sku = $1, nome = $2, descricao = $3, categoria = $4, subcategoria = $5, marca = $6,
        preco = $7, preco_antigo = $8, badge = $9, imagem = $10, imagens = $11::jsonb,
-       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, variacoes = $16::jsonb, updated_at = NOW()
-     WHERE id = $17
+       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, variacoes = $16::jsonb, custo = $17, updated_at = NOW()
+     WHERE id = $18
      RETURNING *`,
     [...insertValues(p), id]
   );
-  res.json(serialize(rows[0]));
+  res.json(serialize(rows[0], true));
 });
 
 app.put('/api/produtos/:id', requireAdmin, updateProduct);
@@ -972,6 +984,7 @@ async function reservarItens(client, brutos, { admin = false } = {}) {
     itens.push({
       produto_id: it.id, sku: p.sku, nome: p.nome, tamanho: tam, cor, variacao: varLabel(tam, cor),
       preco, preco_tabela: precoTabela, qty: it.qty, subtotal: sub,
+      ...(p.custo !== null && p.custo !== undefined ? { custo: Number(p.custo) } : {}),
     });
     subtotal += sub;
 
@@ -1037,7 +1050,9 @@ app.post(
         [nome, endereco, JSON.stringify(r.itens), r.subtotal, cli.rows[0].id, whatsapp]
       );
       await client.query('COMMIT');
-      res.status(201).json(serializePedido(ins.rows[0]));
+      const resp = serializePedido(ins.rows[0]);
+      resp.itens = resp.itens.map(({ custo, ...resto }) => resto); // o cliente não vê o custo
+      res.status(201).json(resp);
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -1193,6 +1208,166 @@ app.get(
     const v = await carregarVenda(pool, id);
     if (!v) return res.status(404).json({ error: 'Venda não encontrada.' });
     res.json(v);
+  })
+);
+
+// ---------- RELATÓRIOS (admin) ----------
+const dataValida = (t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) && !Number.isNaN(Date.parse(`${t}T12:00:00Z`));
+app.get(
+  '/api/relatorios',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const hoje = hojeLocal();
+    let de = dataValida(req.query.de) ? req.query.de : `${hoje.slice(0, 7)}-01`;
+    let ate = dataValida(req.query.ate) ? req.query.ate : hoje;
+    if (de > ate) [de, ate] = [ate, de];
+    if ((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86400000 > 800) {
+      return res.status(400).json({ error: 'Período muito longo (máximo de cerca de 2 anos).' });
+    }
+
+    // itens das vendas do período, com o custo guardado na venda (ou o atual do produto, para vendas antigas)
+    const ITENS = `
+      WITH it AS (
+        SELECT v.id AS venda_id, v.cliente_id, v.cliente_nome, v.data_venda, v.origem,
+               (i->>'produto_id') AS pid, i->>'nome' AS nome, i->>'variacao' AS variacao,
+               COALESCE((i->>'qty')::numeric, 0) AS qty,
+               COALESCE((i->>'subtotal')::numeric, 0) AS receita,
+               COALESCE((i->>'custo')::numeric, pr.custo) AS custo_un,
+               pr.categoria AS categoria
+          FROM pedidos_loja v
+          CROSS JOIN LATERAL jsonb_array_elements(v.itens) i
+          LEFT JOIN produtos pr ON pr.id = NULLIF(i->>'produto_id', '')::int
+         WHERE v.status <> 'cancelado' AND v.data_venda >= $1::date AND v.data_venda <= $2::date)`;
+
+    const [resumo, itensResumo, meses, produtos, clientes, categorias, origens, meios, parados] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) AS qtd, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(desconto), 0) AS descontos,
+                COALESCE(SUM(taxa_entrega), 0) AS entregas
+           FROM pedidos_loja WHERE status <> 'cancelado' AND data_venda >= $1::date AND data_venda <= $2::date`,
+        [de, ate]
+      ),
+      pool.query(
+        `${ITENS}
+         SELECT COALESCE(SUM(qty), 0) AS unidades,
+                COALESCE(SUM(receita) FILTER (WHERE custo_un IS NOT NULL), 0) AS receita_com_custo,
+                COALESCE(SUM(qty * custo_un), 0) AS custo_total,
+                COUNT(*) FILTER (WHERE custo_un IS NULL) AS itens_sem_custo,
+                COUNT(*) AS itens
+           FROM it`,
+        [de, ate]
+      ),
+      pool.query(
+        `SELECT to_char(date_trunc('month', data_venda), 'YYYY-MM') AS mes, COALESCE(SUM(total), 0) AS total, COUNT(*) AS qtd
+           FROM pedidos_loja
+          WHERE status <> 'cancelado' AND data_venda >= (date_trunc('month', $1::date) - INTERVAL '11 months') AND data_venda <= $1::date
+          GROUP BY 1 ORDER BY 1`,
+        [ate]
+      ),
+      pool.query(
+        `${ITENS}
+         SELECT COALESCE(pid, nome) AS chave, MAX(nome) AS nome, SUM(qty) AS qtd, SUM(receita) AS receita,
+                SUM(receita) FILTER (WHERE custo_un IS NOT NULL) - SUM(qty * custo_un) AS lucro,
+                BOOL_AND(custo_un IS NOT NULL) AS tem_custo
+           FROM it GROUP BY 1 ORDER BY qtd DESC, receita DESC LIMIT 10`,
+        [de, ate]
+      ),
+      pool.query(
+        `SELECT MAX(cliente_nome) AS nome, cliente_id, COUNT(*) AS vendas, SUM(total) AS total, MAX(data_venda) AS ultima
+           FROM pedidos_loja WHERE status <> 'cancelado' AND data_venda >= $1::date AND data_venda <= $2::date
+          GROUP BY cliente_id, LOWER(cliente_nome) ORDER BY total DESC LIMIT 10`,
+        [de, ate]
+      ),
+      pool.query(
+        `${ITENS}
+         SELECT COALESCE(categoria, 'outros') AS categoria, SUM(qty) AS qtd, SUM(receita) AS receita FROM it GROUP BY 1 ORDER BY receita DESC`,
+        [de, ate]
+      ),
+      pool.query(
+        `SELECT origem, COUNT(*) AS qtd, COALESCE(SUM(total), 0) AS total FROM pedidos_loja
+          WHERE status <> 'cancelado' AND data_venda >= $1::date AND data_venda <= $2::date GROUP BY origem ORDER BY total DESC`,
+        [de, ate]
+      ),
+      pool.query(
+        `SELECT meio, SUM(valor) AS total, COUNT(*) AS qtd FROM pagamentos_loja
+          WHERE NOT estornado AND data >= $1::date AND data <= $2::date GROUP BY meio ORDER BY total DESC`,
+        [de, ate]
+      ),
+      // produtos com estoque que não vendem há 60 dias (independe do período escolhido)
+      pool.query(
+        `SELECT p.id, p.nome, p.preco, p.custo, p.estoque, p.variacoes
+           FROM produtos p
+          WHERE p.ativo IS NOT FALSE
+            AND NOT EXISTS (
+              SELECT 1 FROM pedidos_loja v CROSS JOIN LATERAL jsonb_array_elements(v.itens) i
+               WHERE v.status <> 'cancelado' AND v.data_venda >= ($1::date - 60)
+                 AND NULLIF(i->>'produto_id', '')::int = p.id)`,
+        [hoje]
+      ),
+    ]);
+
+    const r = resumo.rows[0], ir = itensResumo.rows[0];
+    const total = Number(r.total), qtd = Number(r.qtd);
+    const recCusto = Number(ir.receita_com_custo), custo = Number(ir.custo_total);
+    const lucro = recCusto - custo;
+
+    const paradosLista = [];
+    for (const p of parados.rows) {
+      const vars = Array.isArray(p.variacoes) ? p.variacoes : [];
+      const un = vars.length
+        ? vars.reduce((a, v) => a + (v.estoque === null || v.estoque === undefined ? 0 : Number(v.estoque)), 0)
+        : p.estoque === null || p.estoque === undefined ? 0 : Number(p.estoque);
+      if (un <= 0) continue;
+      const unit = p.custo !== null && p.custo !== undefined ? Number(p.custo) : Number(p.preco);
+      paradosLista.push({ id: p.id, nome: p.nome, estoque: un, parado: arred(un * unit), base: p.custo !== null && p.custo !== undefined ? 'custo' : 'preço' });
+    }
+    paradosLista.sort((a, b) => b.parado - a.parado);
+
+    res.json({
+      de, ate, hoje,
+      resumo: {
+        vendas_qtd: qtd,
+        vendas_total: total,
+        ticket_medio: qtd ? arred(total / qtd) : 0,
+        unidades: Number(ir.unidades),
+        descontos: Number(r.descontos),
+        entregas: Number(r.entregas),
+        lucro: ir.itens > 0 && recCusto > 0 ? arred(lucro) : null,
+        margem: recCusto > 0 ? Math.round((lucro / recCusto) * 1000) / 10 : null,
+        custo_total: arred(custo),
+        itens_sem_custo: Number(ir.itens_sem_custo),
+      },
+      meses: meses.rows.map((m) => ({ mes: m.mes, total: Number(m.total), qtd: Number(m.qtd) })),
+      produtos: produtos.rows.map((x) => ({
+        nome: x.nome, qtd: Number(x.qtd), receita: Number(x.receita),
+        lucro: x.lucro === null || x.lucro === undefined ? null : arred(Number(x.lucro)), tem_custo: x.tem_custo,
+      })),
+      clientes: clientes.rows.map((c) => ({ nome: c.nome, cliente_id: c.cliente_id, vendas: Number(c.vendas), total: Number(c.total), ultima: c.ultima })),
+      categorias: categorias.rows.map((c) => ({ categoria: c.categoria, qtd: Number(c.qtd), receita: Number(c.receita) })),
+      origens: origens.rows.map((o) => ({ origem: o.origem, qtd: Number(o.qtd), total: Number(o.total) })),
+      meios: meios.rows.map((m) => ({ meio: m.meio, qtd: Number(m.qtd), total: Number(m.total) })),
+      parados: { itens: paradosLista.slice(0, 10), total: paradosLista.length, valor: arred(paradosLista.reduce((a, x) => a + x.parado, 0)) },
+    });
+  })
+);
+
+// ---------- BACKUP (admin) ----------
+app.get(
+  '/api/backup',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const tabelas = ['produtos', 'clientes_loja', 'pedidos_loja', 'pagamentos_loja', 'config_loja'];
+    const dados = {};
+    for (const t of tabelas) dados[t] = (await pool.query(`SELECT * FROM ${t} ORDER BY 1`)).rows;
+    const out = {
+      sistema: 'NIMARI',
+      gerado_em: new Date().toISOString(),
+      observacao: 'As fotos ficam guardadas no Cloudflare R2; este arquivo guarda os caminhos delas.',
+      contagem: Object.fromEntries(tabelas.map((t) => [t, dados[t].length])),
+      ...dados,
+    };
+    res.setHeader('Content-Disposition', `attachment; filename="nimari-backup-${hojeLocal()}.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(out);
   })
 );
 
