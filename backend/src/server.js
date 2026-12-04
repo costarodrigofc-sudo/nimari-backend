@@ -345,7 +345,7 @@ class ValidationError extends Error {
 
 const SUBCATEGORIAS = {
   cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
+  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
   kit: ['kit-presente'],
 };
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
@@ -2106,9 +2106,17 @@ app.get(
     const p = produtoPublico(row);
     if (req.params.ident !== p.url.split('/').pop()) return res.redirect(301, p.url); // link antigo (código) → link bonito
 
+    // Relacionados: mesma subcategoria > mesma marca > mesma categoria, preço parecido; ignora esgotados
     const rel = await pool.query(
-      `SELECT ${CAMPOS_PUBLICOS} FROM produtos WHERE ativo = TRUE AND id <> $1 AND categoria = $2 ORDER BY (badge = 'esgotado'), id DESC LIMIT 8`,
-      [p.id, row.categoria]
+      `SELECT ${CAMPOS_PUBLICOS} FROM produtos
+        WHERE ativo = TRUE AND id <> $1 AND COALESCE(badge,'') <> 'esgotado'
+          AND (estoque IS NULL OR estoque > 0)
+        ORDER BY ( (CASE WHEN subcategoria <> '' AND subcategoria = $3 THEN 4 ELSE 0 END)
+                 + (CASE WHEN $4 <> '' AND LOWER(marca) = LOWER($4) THEN 2 ELSE 0 END)
+                 + (CASE WHEN categoria = $2 THEN 1 ELSE 0 END) ) DESC,
+                 ABS(preco - $5) ASC, id DESC
+        LIMIT 8`,
+      [p.id, row.categoria, row.subcategoria || '', row.marca || '', Number(row.preco) || 0]
     );
     const relacionados = rel.rows.map(produtoPublico).map((x) => ({
       id: x.id, nome: x.nome, preco: x.preco, precoAntigo: x.precoAntigo, imagem: x.imagem, url: x.url, esgotado: x.esgotado, badge: x.badge,

@@ -111,7 +111,17 @@
     /* relacionados */
     .rel { margin-top: 70px; }
     .rel h2 { font-family: var(--ff-serif); font-weight: 500; font-size: 1.5rem; margin-bottom: 20px; }
-    .rel-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+    .rel-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    .rel-head h2 { margin: 0; }
+    .rel-nav { display: flex; gap: 8px; }
+    .rel-nav button { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; display: grid; place-items: center; color: var(--ink); transition: background .2s, border-color .2s; }
+    .rel-nav button:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .rel-nav svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .rel-grid { display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 2px 2px 10px; }
+    .rel-grid::-webkit-scrollbar { display: none; }
+    .rel-grid .rc { flex: 0 0 calc((100% - 54px) / 4); scroll-snap-align: start; position: relative; }
+    .rc .tag { position: absolute; top: 10px; left: 10px; z-index: 1; background: var(--ink); color: #fff; font-size: .62rem; letter-spacing: .08em; text-transform: uppercase; padding: 4px 8px; border-radius: 3px; }
+    .rel.rec { margin-top: 50px; }
     .rc { text-decoration: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; transition: box-shadow .3s, transform .3s; }
     .rc:hover { box-shadow: 0 14px 34px rgba(180,140,130,.2); transform: translateY(-3px); }
     .rc .im { aspect-ratio: 1/1; background: #fff; }
@@ -142,7 +152,9 @@
       .gal-main { border-radius: 0; margin: 0 -20px; border-left: none; border-right: none; aspect-ratio: 1/1; }
       .thumbs { display: none; } .dots { display: flex; }
       .gal-nav { display: none !important; }
-      .rel-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+      .rel-grid { gap: 12px; }
+      .rel-grid .rc { flex: 0 0 calc((100% - 12px) / 2.25); }
+      .rel-nav { display: none; }
       .hd-links .lk { display: none; }
       .sticky { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: rgba(255,250,248,.97); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); gap: 14px; align-items: center; }
       .sticky .sp { flex: 1; min-width: 0; line-height: 1.2; }
@@ -314,12 +326,32 @@
         </div>
       </div>
 
-      ${REL.length ? `<section class="rel"><h2>Você também pode gostar</h2><div class="rel-grid">${REL.slice(0, 4).map((r) => `
-        <a class="rc ${r.esgotado ? 'soldout' : ''}" href="${esc(r.url)}"><div class="im"><img src="${esc(r.imagem || FALLBACK)}" alt="${esc(r.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK}'"></div>
-        <div class="tx"><p>${esc(r.nome)}</p><strong>${brl(r.preco)}</strong>${r.precoAntigo > r.preco ? `<s>${brl(r.precoAntigo)}</s>` : ''}</div></a>`).join('')}</div></section>` : ''}`;
+      ${secaoCards('rel', 'Você também pode gostar', REL.slice(0, 8))}
+      ${secaoCards('rec', 'Vistos recentemente', recentes())}`;
 
     $('sticky').innerHTML = P.esgotado ? '' : `<div class="sp"><small>${esc(P.nome)}</small><strong>${brl(P.preco)}</strong></div><button type="button" class="btn primary" id="btnAdd2" ${est.ok ? '' : 'disabled'}>${est.ok || !vs.length ? 'Adicionar à sacola' : 'Escolha a opção'}</button>`;
     ligar();
+  }
+
+  const ICO_L = '<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>', ICO_R = '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>';
+  function cardRel(r) {
+    const off = r.precoAntigo && r.precoAntigo > r.preco ? Math.round((1 - r.preco / r.precoAntigo) * 100) : 0;
+    const tag = off ? `-${off}%` : (r.badge === 'novo' ? 'Novo' : r.badge === 'vendido' ? 'Mais vendido' : '');
+    return `<a class="rc ${r.esgotado ? 'soldout' : ''}" href="${esc(r.url)}">${tag ? `<span class="tag">${tag}</span>` : ''}<div class="im"><img src="${esc(r.imagem || FALLBACK)}" alt="${esc(r.nome)}" loading="lazy" onerror="this.onerror=null;this.src='${FALLBACK}'"></div>
+      <div class="tx"><p>${esc(r.nome)}</p><strong>${brl(r.preco)}</strong>${off ? `<s>${brl(r.precoAntigo)}</s>` : ''}</div></a>`;
+  }
+  function secaoCards(cls, titulo, lista) {
+    if (!lista || !lista.length) return '';
+    return `<section class="rel ${cls}"><div class="rel-head"><h2>${titulo}</h2>${lista.length > 4 ? `<div class="rel-nav"><button type="button" data-rel="-1" aria-label="Anterior">${ICO_L}</button><button type="button" data-rel="1" aria-label="Próximo">${ICO_R}</button></div>` : ''}</div><div class="rel-grid">${lista.map(cardRel).join('')}</div></section>`;
+  }
+  const VISTOS_KEY = 'nimari_vistos_v1';
+  function lerVistos() { try { const v = JSON.parse(localStorage.getItem(VISTOS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; } }
+  function recentes() { return lerVistos().filter((v) => v && v.id !== P.id).slice(0, 8); }
+  function guardarVisto() {
+    try {
+      const novo = { id: P.id, nome: P.nome, preco: P.preco, precoAntigo: P.precoAntigo, imagem: P.imagem || imgs[0] || '', url: P.url, esgotado: P.esgotado, badge: P.badge };
+      localStorage.setItem(VISTOS_KEY, JSON.stringify([novo, ...lerVistos().filter((v) => v && v.id !== P.id)].slice(0, 12)));
+    } catch (_) { /* sem armazenamento: segue sem histórico */ }
   }
 
   function wppPedir() {
@@ -372,6 +404,7 @@
   window.fecharZoom = () => $('lb').classList.remove('on');
 
   function ligar() {
+    document.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', () => { const g = b.closest('.rel').querySelector('.rel-grid'); g.scrollBy({ left: Number(b.dataset.rel) * g.clientWidth * 0.8, behavior: 'smooth' }); }));
     document.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
       const { k, v } = b.dataset;
       if (k === 'tam') S.tam = S.tam === v ? '' : v; else S.cor = S.cor && same(S.cor, v) ? '' : v;
@@ -417,6 +450,7 @@
 
   contarSacola();
   render();
+  guardarVisto();
 })();
 </script>
 </body>
