@@ -188,7 +188,8 @@ ALTER TABLE pedidos_loja
   ADD COLUMN IF NOT EXISTS desconto NUMERIC(10,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS taxa_entrega NUMERIC(10,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS vencimento DATE,
-  ADD COLUMN IF NOT EXISTS observacoes TEXT NOT NULL DEFAULT '';
+  ADD COLUMN IF NOT EXISTS observacoes TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS cobrado_em TIMESTAMPTZ;
 UPDATE pedidos_loja SET data_venda = (created_at AT TIME ZONE 'America/Fortaleza')::date WHERE data_venda IS NULL;
 UPDATE pedidos_loja SET subtotal = total WHERE subtotal IS NULL;
 ALTER TABLE pedidos_loja ALTER COLUMN data_venda SET DEFAULT ((NOW() AT TIME ZONE 'America/Fortaleza')::date);
@@ -866,6 +867,7 @@ function serializeVenda(r, pagamentos) {
     desconto: Number(r.desconto || 0),
     taxa_entrega: Number(r.taxa_entrega || 0),
     vencimento: venc,
+    cobrado_em: r.cobrado_em || null,
     observacoes: r.observacoes || '',
     pago,
     saldo,
@@ -1380,7 +1382,7 @@ app.get(
     const hoje = hojeLocal();
     const inicioMes = `${hoje.slice(0, 7)}-01`;
     const CTE = `WITH v AS (
-        SELECT v.id, v.status, v.total, v.data_venda, v.vencimento, v.cliente_id, v.cliente_nome, v.itens, v.origem,
+        SELECT v.id, v.status, v.total, v.data_venda, v.vencimento, v.cliente_id, v.cliente_nome, v.cliente_whatsapp, v.cobrado_em, v.itens, v.origem,
                COALESCE(p.pago, 0) AS pago
           FROM pedidos_loja v
           LEFT JOIN (SELECT venda_id, SUM(valor) AS pago FROM pagamentos_loja WHERE NOT estornado GROUP BY venda_id) p
@@ -1429,7 +1431,7 @@ app.get(
       ),
       pool.query(
         `${CTE}
-         SELECT id, cliente_nome, total - pago AS saldo, vencimento
+         SELECT id, cliente_nome, cliente_whatsapp, cobrado_em, total - pago AS saldo, vencimento
            FROM v WHERE status <> 'cancelado' AND total - pago > 0 AND vencimento < $1::date
           ORDER BY vencimento LIMIT 5`,
         [hoje]
@@ -1492,6 +1494,7 @@ app.get(
       })),
       vencidas_lista: vencidas.rows.map((r) => ({
         id: r.id, cliente_nome: r.cliente_nome, saldo: Number(r.saldo), vencimento: r.vencimento,
+        cliente_whatsapp: r.cliente_whatsapp || '', cobrado_em: r.cobrado_em || null,
       })),
       estoque: { limite: ESTOQUE_BAIXO, esgotados: esgotados.slice(0, 8), baixos: baixos.slice(0, 8), total_esgotados: esgotados.length, total_baixos: baixos.length },
     });
@@ -1968,6 +1971,97 @@ app.get(
   })
 );
 
+// ---------- RECIBO PARA O CLIENTE (link público assinado) + MENSAGENS DE WHATSAPP ----------
+// O link não exige login, mas só funciona com a assinatura gerada aqui: não dá para adivinhar o de outra venda.
+const assinaturaRecibo = (id) => crypto.createHmac('sha256', JWT_SECRET).update(`recibo:${id}`).digest('base64url').slice(0, 24);
+const tokenRecibo = (id) => `${id}.${assinaturaRecibo(id)}`;
+const urlRecibo = (req, id) => `${baseUrl(req)}/r/${tokenRecibo(id)}`;
+
+const primeiroNome = (n) => {
+  const p = String(n || '').trim().split(/\s+/)[0] || '';
+  return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : '';
+};
+const brlTxt = (n) => `R$ ${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const diaMes = (d) => { const [, m, dd] = String(d).slice(0, 10).split('-'); return `${dd}/${m}`; };
+
+function mensagemWhats(venda, cfg, tipo, url) {
+  const nome = primeiroNome(venda.cliente_nome);
+  const loja = cfg.nome_loja || 'nossa loja';
+  const L = [];
+  if (tipo === 'cobranca') {
+    const venceu = venda.vencimento && venda.vencida;
+    L.push(`Olá, ${nome}! Tudo bem?`);
+    L.push('');
+    L.push(
+      `Passando para lembrar do saldo de ${brlTxt(venda.saldo)} do seu pedido nº ${venda.numero} na ${loja}` +
+        (venda.vencimento ? (venceu ? `, que venceu em ${diaMes(venda.vencimento)}.` : `, com vencimento em ${diaMes(venda.vencimento)}.`) : '.')
+    );
+    const pg = [];
+    if (cfg.pix_chave) pg.push(`Pix: ${cfg.pix_chave}${cfg.pix_titular ? ` (${cfg.pix_titular})` : ''}`);
+    if (cfg.mp_link) pg.push(`Cartão/Mercado Pago: ${cfg.mp_link}`);
+    if (pg.length) { L.push(''); L.push('Para pagar:'); L.push(...pg); }
+    L.push('');
+    L.push(`Recibo com os detalhes: ${url}`);
+    L.push('');
+    L.push('Se você já pagou, me envie o comprovante para eu dar baixa. Agradeço desde já!');
+  } else {
+    L.push(`Olá, ${nome}! Segue o recibo do seu pedido nº ${venda.numero} na ${loja}.`);
+    L.push('');
+    L.push(`Total: ${brlTxt(venda.total)} · Pago: ${brlTxt(venda.pago)}` + (venda.saldo > 0 && venda.situacao !== 'cancelada' ? ` · Saldo: ${brlTxt(venda.saldo)}` : ''));
+    if (venda.saldo <= 0 && venda.situacao !== 'cancelada') L.push('Pedido quitado.');
+    L.push('');
+    L.push(`Recibo em PDF: ${url}`);
+    L.push('');
+    L.push('Agradeço a preferência!');
+  }
+  return L.join('\n');
+}
+
+async function respostaMensagem(req, res, tipo) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+  const venda = await carregarVenda(pool, id);
+  if (!venda) return res.status(404).json({ error: 'Venda não encontrada.' });
+  if (!venda.cliente_whatsapp) return res.status(400).json({ error: 'Este cliente não tem WhatsApp cadastrado.' });
+  if (tipo === 'cobranca' && (venda.situacao === 'cancelada' || venda.saldo <= 0)) {
+    return res.status(400).json({ error: 'Esta venda não tem saldo a receber.' });
+  }
+  const cfg = await lerConfig();
+  const url = urlRecibo(req, id);
+  let cobradoEm = venda.cobrado_em;
+  if (tipo === 'cobranca') {
+    const r = await pool.query('UPDATE pedidos_loja SET cobrado_em = NOW() WHERE id = $1 RETURNING cobrado_em', [id]);
+    cobradoEm = r.rows[0].cobrado_em;
+  }
+  res.json({ whatsapp: venda.cliente_whatsapp, texto: mensagemWhats(venda, cfg, tipo, url), url, cobrado_em: cobradoEm });
+}
+
+app.get('/api/vendas/:id/mensagem-recibo', requireAdmin, wrap((req, res) => respostaMensagem(req, res, 'recibo')));
+app.post('/api/vendas/:id/cobranca', requireAdmin, wrap((req, res) => respostaMensagem(req, res, 'cobranca')));
+
+const reciboPublicoLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+app.get(
+  '/r/:token',
+  reciboPublicoLimiter,
+  wrap(async (req, res) => {
+    const m = String(req.params.token || '').match(/^(\d{1,9})\.([A-Za-z0-9_-]{24})$/);
+    if (!m || !safeEqual(m[2], assinaturaRecibo(m[1]))) return res.status(404).send('Recibo não encontrado.');
+    const venda = await carregarVenda(pool, Number(m[1]));
+    if (!venda) return res.status(404).send('Recibo não encontrado.');
+    const cfg = await lerConfig();
+    const pdf = await gerarReciboPdf(venda, cfg, await carregarLogo(cfg));
+    const nome = `pedido_${slugArquivo(venda.cliente_nome)}__${venda.data_venda}.pdf`;
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${nome}"`,
+      'Content-Length': String(pdf.length),
+      'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+    });
+    res.send(pdf);
+  })
+);
+
 // ==========================================
 // CLIENTES (criadas pelos pedidos do site ou cadastradas pelo admin)
 // ==========================================
@@ -2398,7 +2492,7 @@ app.get(
 );
 
 app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nAllow: /\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
+  res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /r/\nAllow: /\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);
 });
 
 // Fallback: só devolve a home para URLs sem extensão; arquivos inexistentes dão 404 de verdade

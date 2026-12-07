@@ -276,7 +276,7 @@
 
     const vencidas = lista(
       d.vencidas_lista,
-      (v) => `<div class="pn-item clic" onclick="trocarAba('vendas');abrirVenda(${v.id})"><div><strong>${esc(v.cliente_nome)}</strong><small>Venda #${String(v.id).padStart(4, '0')} · venceu em ${pnData(v.vencimento)}</small></div><div class="v" style="color:#f0a5a5">${brl(v.saldo)}</div></div>`,
+      (v) => `<div class="pn-item clic" onclick="trocarAba('vendas');abrirVenda(${v.id})"><div><strong>${esc(v.cliente_nome)}</strong><small>Venda #${String(v.id).padStart(4, '0')} · venceu em ${pnData(v.vencimento)}${v.cobrado_em ? ' · cobrado em ' + esc(new Date(v.cobrado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })) : ''}</small></div><div style="display:flex;align-items:center;gap:10px;"><div class="v" style="color:#f0a5a5">${brl(v.saldo)}</div>${v.cliente_whatsapp ? `<button type="button" class="btn sm" style="background:#25a35a;border-color:transparent;" onclick="event.stopPropagation();cobrarVenda(${v.id}, 'painel')">Cobrar</button>` : ''}</div></div>`,
       'Nenhuma venda vencida. 👏'.replace(' 👏', '')
     );
     const devedores = lista(
@@ -995,7 +995,9 @@
         <div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
           <button type="button" class="btn sm" onclick="baixarRecibo(${v.id})">Baixar recibo (PDF)</button>
           <button type="button" class="btn sm" onclick="enviarRecibo(${v.id})">Enviar recibo pelo WhatsApp</button>
+          ${v.saldo > 0 && v.situacao !== 'cancelada' ? `<button type="button" class="btn sm" style="background:#25a35a;border-color:transparent;" onclick="cobrarVenda(${v.id})">Cobrar saldo pelo WhatsApp</button>` : ''}
         </div>
+        ${v.cobrado_em ? `<p class="hint" style="margin-top:8px;">Última cobrança enviada em ${esc(new Date(v.cobrado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}.</p>` : ''}
       </div>
 
       <div class="card">
@@ -1111,27 +1113,32 @@
     } catch (e) { toast(e.message, true); }
   };
 
-  window.enviarRecibo = async function (id) {
+  // Abre o WhatsApp com a mensagem pronta. A janela é aberta antes da chamada à API
+  // para o navegador não bloquear o pop-up.
+  async function abrirWhatsApp(buscar) {
+    const w = window.open('about:blank', '_blank');
     try {
-      const { blob, nome } = await obterRecibo(id);
-      const file = new File([blob], nome, { type: 'application/pdf' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file], title: nome });
-          return;
-        } catch (e) {
-          if (e && e.name === 'AbortError') return;
-        }
-      }
-      // Computador: baixa o PDF e abre a conversa da cliente para você anexar
-      baixarBlob(blob, nome);
-      const v = vendaAtual && vendaAtual.id === id ? vendaAtual : null;
-      if (v && v.cliente_whatsapp) {
-        const txt = encodeURIComponent(`Olá, ${v.cliente_nome}! Segue o recibo do seu pedido #${v.numero}.`);
-        window.open(`https://wa.me/${v.cliente_whatsapp}?text=${txt}`, '_blank', 'noopener');
-      }
-      toast('Recibo baixado. Anexe o PDF na conversa do WhatsApp.');
-    } catch (e) { toast(e.message, true); }
+      const r = await buscar();
+      const url = `https://wa.me/${r.whatsapp}?text=${encodeURIComponent(r.texto)}`;
+      if (w) w.location.href = url; else window.location.href = url;
+      return r;
+    } catch (e) {
+      if (w) w.close();
+      toast(e.message, true);
+      return null;
+    }
+  }
+
+  window.enviarRecibo = async function (id) {
+    const r = await abrirWhatsApp(() => api(`/vendas/${id}/mensagem-recibo`));
+    if (r) toast('WhatsApp aberto com o link do recibo.');
+  };
+
+  window.cobrarVenda = async function (id, origem) {
+    const r = await abrirWhatsApp(() => api(`/vendas/${id}/cobranca`, { method: 'POST' }));
+    if (!r) return;
+    toast('Cobrança aberta no WhatsApp. Envie a mensagem lá.');
+    if (origem === 'painel') abrirPainel(); else if (vendaAtual && vendaAtual.id === id) abrirVenda(id);
   };
 
   /* ---- nova venda ---- */
