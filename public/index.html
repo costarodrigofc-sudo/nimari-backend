@@ -60,10 +60,14 @@
 .tb-sep { color: var(--gold); }
 @keyframes tbScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .topbar:hover .tb-track { animation-play-state: paused; }
+/* sem movimento (aparelho com "reduzir movimento"): mostra uma frase curta que cabe na tela */
+.tb-static { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .topbar { justify-content: center; }
-  .tb-track { animation: none; width: auto; }
-  .tb-sep { display: none; }
+  .topbar { justify-content: center; padding: 0 .8rem; }
+  .tb-track { display: none; }
+  .tb-static { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 420px) { .tb-static { font-size: .58rem; letter-spacing: .05em; } }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
@@ -80,6 +84,7 @@
         <span class="tb-sep" aria-hidden="true">•</span>
       </div>
     </div>
+    <span class="tb-static">Entrega em até 2 dias úteis &nbsp;•&nbsp; Pix e cartões</span>
   </div>
   <div class="header-inner">
     <a href="#inicio" class="logo logo-img" aria-label="NIMARI – Cosméticos e Moda Íntima">
@@ -123,7 +128,6 @@
     </p>
     <div class="hero-actions reveal delay-3 visible">
       <a href="#colecao" class="btn-primary">Ver catálogo</a>
-      <a href="https://wa.me/5598985631126?text=Ol%C3%A1!%20Vim%20pelo%20site%20da%20NIMARI!" data-wpp-msg="Olá! Vim pelo site da NIMARI!" target="_blank" rel="noopener noreferrer" class="btn-secondary">Falar no WhatsApp</a>
     </div>
   </div>
   <div class="hero-visual" id="heroVisual">
@@ -171,33 +175,6 @@
         <span class="ct-text">Combinações prontas para presentear, ou se presentear.</span>
         <span class="ct-cta">Ver produtos <i>→</i></span><span class="ct-count" data-count="kit"></span>
       </button>
-    </div>
-  </div>
-</section>
-
-<!-- ── BENEFITS & BRANDS ── -->
-<section class="benefits">
-  <div class="section-inner">
-    <div class="benefits-header">
-      <p class="section-label reveal visible">Por que NIMARI</p>
-      <h2 class="section-title reveal delay-1 visible">Da mãe à filha, do conforto ao desejo</h2>
-      <p class="section-subtitle reveal delay-2 visible">Qualidade que você sente na pele, elegância que você vê no espelho. Na Nimari, cuidamos de você e de quem você ama.</p>
-    </div>
-    <div class="brands-carousel-wrap">
-      <div class="brands-track" id="brandsTrack">
-        <div class="brand-item"><span class="brand-name">O Boticário</span></div>
-        <div class="brand-item"><span class="brand-name">Natura</span></div>
-        <div class="brand-item"><span class="brand-name">Marbelle</span></div>
-        <div class="brand-item"><span class="brand-name">Diamantes Lingerie</span></div>
-        <div class="brand-item"><span class="brand-name">Eudora</span></div>
-        <div class="brand-item"><span class="brand-name">NIMARI</span></div>
-        <div class="brand-item"><span class="brand-name">O Boticário</span></div>
-        <div class="brand-item"><span class="brand-name">Natura</span></div>
-        <div class="brand-item"><span class="brand-name">Marbelle</span></div>
-        <div class="brand-item"><span class="brand-name">Diamantes Lingerie</span></div>
-        <div class="brand-item"><span class="brand-name">Eudora</span></div>
-        <div class="brand-item"><span class="brand-name">NIMARI</span></div>
-      </div>
     </div>
   </div>
 </section>

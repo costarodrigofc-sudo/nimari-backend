@@ -18,11 +18,14 @@ html { scroll-padding-top: calc(84px + var(--bar)); }
 .tb-sep { color: var(--gold); }
 @keyframes tbScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 .topbar:hover .tb-track { animation-play-state: paused; }
+/* sem movimento (aparelho com "reduzir movimento"): mostra uma frase curta que cabe na tela */
+.tb-static { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .topbar { justify-content: center; }
-  .tb-track { animation: none; width: auto; }
-  .tb-sep { display: none; }
+  .topbar { justify-content: center; padding: 0 .8rem; }
+  .tb-track { display: none; }
+  .tb-static { display: block; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 }
+@media (prefers-reduced-motion: reduce) and (max-width: 420px) { .tb-static { font-size: .58rem; letter-spacing: .05em; } }
 .mobile-menu { top: calc(72px + var(--bar)); }
 .catalog-sidebar { top: calc(92px + var(--bar)); }
 
