@@ -715,7 +715,7 @@ app.post(
                WHEN jsonb_array_length(EXCLUDED.variacoes) > 0 THEN EXCLUDED.estoque
                WHEN jsonb_array_length(produtos.variacoes) > 0 THEN produtos.estoque
                ELSE COALESCE(EXCLUDED.estoque, produtos.estoque) END,
-             ativo = CASE WHEN $17::boolean THEN EXCLUDED.ativo ELSE produtos.ativo END,
+             ativo = CASE WHEN $18::boolean THEN EXCLUDED.ativo ELSE produtos.ativo END,
              updated_at = NOW()
            RETURNING *, (xmax = 0) AS inserted`,
           [...insertValues(p), p.ativoInformado]
