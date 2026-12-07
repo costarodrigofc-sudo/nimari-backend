@@ -146,11 +146,35 @@
     reiniciar();
   }
 
+
+  /* ── Faixa de avisos deslizante (direita → esquerda) ── */
+  function montarTopbar() {
+    const track = document.getElementById('tbTrack'), grupo = document.getElementById('tbGroup');
+    if (!track || !grupo) return;
+    if (!grupo.dataset.base) grupo.dataset.base = grupo.innerHTML;
+    const reduz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    track.querySelectorAll('.tb-group[aria-hidden]').forEach((g) => g.remove());
+    grupo.innerHTML = grupo.dataset.base;
+    if (reduz) return;
+    // repete os avisos até o grupo ser mais largo que a tela (sem vãos no laço)
+    let guarda = 0;
+    while (grupo.getBoundingClientRect().width < window.innerWidth && guarda++ < 8) grupo.insertAdjacentHTML('beforeend', grupo.dataset.base);
+    const copia = grupo.cloneNode(true);
+    copia.removeAttribute('id');
+    copia.setAttribute('aria-hidden', 'true');
+    track.appendChild(copia);
+    const px = grupo.getBoundingClientRect().width;
+    track.style.setProperty('--tb-dur', `${Math.max(px / 55, 14).toFixed(1)}s`); // ~55 px por segundo
+  }
+  let tbT;
+  window.addEventListener('resize', () => { clearTimeout(tbT); tbT = setTimeout(montarTopbar, 250); });
+
   function esperarProdutos(tentativas) {
     const lista = (window.state && window.state.produtos) || [];
     if (lista.length) return aplicarProdutos(lista);
     if (tentativas > 0) setTimeout(() => esperarProdutos(tentativas - 1), 400);
   }
 
-  window.addEventListener('DOMContentLoaded', () => { renderChips(); esperarProdutos(40); });
+  window.addEventListener('DOMContentLoaded', () => { renderChips(); esperarProdutos(40); montarTopbar(); });
+  window.addEventListener('load', montarTopbar);
 })();
