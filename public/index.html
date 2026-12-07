@@ -46,6 +46,25 @@
   <!-- Styles -->
   <link rel="stylesheet" href="styles.css?v=6">
   <link rel="stylesheet" href="vitrine.css?v=3">
+  <!-- Faixa de avisos deslizante: CSS e JS aqui mesmo para funcionar independente dos outros arquivos -->
+  <style id="topbar-css">
+.topbar {
+  height: var(--bar); display: flex; align-items: center; justify-content: flex-start;
+  background: var(--ink); color: rgba(255,255,255,.88);
+  font-size: .7rem; font-weight: 400; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; overflow: hidden;
+}
+/* faixa que desliza da direita para a esquerda, em laço contínuo */
+.tb-track { display: flex; flex: none; width: max-content; animation: tbScroll var(--tb-dur, 40s) linear infinite; will-change: transform; }
+.tb-group { display: flex; align-items: center; flex: none; }
+.tb-item, .tb-sep { padding: 0 1.3rem; }
+.tb-sep { color: var(--gold); }
+@keyframes tbScroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.topbar:hover .tb-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .topbar { justify-content: center; }
+  .tb-track { animation: none; width: auto; }
+  .tb-sep { display: none; }
+  </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -540,5 +559,31 @@
 </script>
 <script src="app.js?v=8"></script>
 <script src="vitrine.js?v=3"></script>
+<script>
+(function () {
+  function montarTopbar() {
+    var track = document.getElementById('tbTrack'), grupo = document.getElementById('tbGroup');
+    if (!track || !grupo) return;
+    if (!grupo.dataset.base) grupo.dataset.base = grupo.innerHTML;
+    var reduz = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    Array.prototype.forEach.call(track.querySelectorAll('.tb-group[aria-hidden]'), function (g) { g.remove(); });
+    grupo.innerHTML = grupo.dataset.base;
+    if (reduz) return;
+    var guarda = 0;
+    while (grupo.getBoundingClientRect().width < window.innerWidth && guarda++ < 8) grupo.insertAdjacentHTML('beforeend', grupo.dataset.base);
+    var copia = grupo.cloneNode(true);
+    copia.removeAttribute('id');
+    copia.setAttribute('aria-hidden', 'true');
+    track.appendChild(copia);
+    var px = grupo.getBoundingClientRect().width;
+    track.style.setProperty('--tb-dur', Math.max(px / 55, 14).toFixed(1) + 's');
+  }
+  var t;
+  window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(montarTopbar, 250); });
+  window.addEventListener('load', montarTopbar);
+  montarTopbar();
+})();
+</script>
+
 </body>
 </html>
