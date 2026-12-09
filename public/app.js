@@ -610,6 +610,10 @@
     renderCart();
     const lab = varLabel(tam, cor);
     showToast(`${prod.nome}${lab ? ` (${lab})` : ''} adicionado ao carrinho!`);
+    if (window.nimariTrack) {
+      const pr = parsePriceNum(prod.preco);
+      nimariTrack('add_to_cart', { currency: 'BRL', value: pr, items: [{ item_id: String(prod.id), item_name: prod.nome, price: pr, quantity: 1, item_variant: lab || undefined }] });
+    }
   }
 
   window.changeCartQty = function (idx, delta) {
@@ -764,6 +768,10 @@
     const phone = state.config.wppNumber || DEFAULT_WPP;
     const btn = document.getElementById('cartFinalizeBtn');
     const textoBtn = btn ? btn.textContent : '';
+    if (window.nimariTrack) {
+      const itensGA = state.cart.map((i) => ({ item_id: String(i.id), item_name: i.nome, price: parsePriceNum(i.preco), quantity: i.qty, item_variant: varLabel(i.tamanho, i.cor) || undefined }));
+      nimariTrack('begin_checkout', { currency: 'BRL', value: itensGA.reduce((a, i) => a + i.price * i.quantity, 0), items: itensGA });
+    }
     enviandoPedido = true;
     if (btn) { btn.textContent = 'Registrando pedido...'; btn.style.opacity = '.7'; btn.style.pointerEvents = 'none'; }
 
@@ -815,6 +823,10 @@
 
       if (res && res.ok && data.numero) {
         const url = `https://wa.me/${phone}?text=${encodeURIComponent(montarTexto(data.numero, data.itens, data.total))}`;
+        if (window.nimariTrack) {
+          nimariTrack('purchase', { transaction_id: String(data.numero), currency: 'BRL', value: Number(data.total) || 0,
+            items: (data.itens || []).map((i) => ({ item_name: i.nome, quantity: i.qty, price: i.qty ? Math.round((i.subtotal / i.qty) * 100) / 100 : 0, item_variant: i.variacao || undefined })) });
+        }
         saveCliente(nome, wppInp ? wppInp.value.trim() : '', end);
         state.cart = [];
         saveAllToStorage();

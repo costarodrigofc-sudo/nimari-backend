@@ -2484,12 +2484,14 @@ app.get(
   wrap(async (req, res) => {
     const base = baseUrl(req);
     const { rows } = await pool.query('SELECT id, nome, updated_at FROM produtos WHERE ativo = TRUE ORDER BY id DESC LIMIT 2000');
-    const urls = [`<url><loc>${base}/</loc></url>`].concat(
+    const urls = [`<url><loc>${base}/</loc></url>`, `<url><loc>${base}/privacidade</loc></url>`].concat(
       rows.map((r) => `<url><loc>${escHtml(base + produtoPath(r))}</loc>${r.updated_at ? `<lastmod>${new Date(r.updated_at).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`)
     );
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>`);
   })
 );
+
+app.get('/privacidade', (_req, res) => res.sendFile(path.join(PUBLIC_ROOT, 'privacidade.html')));
 
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(`User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /r/\nAllow: /\n\nSitemap: ${baseUrl(req)}/sitemap.xml\n`);

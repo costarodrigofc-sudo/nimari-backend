@@ -185,7 +185,8 @@
 </main>
 
 <div class="sticky" id="sticky"></div>
-<footer>© NIMARI · Cosméticos &amp; Moda Íntima · <a href="/">Voltar à vitrine</a></footer>
+<footer>© NIMARI · Cosméticos &amp; Moda Íntima · <a href="/">Voltar à vitrine</a> · <a href="/privacidade">Privacidade</a> · <a href="#" onclick="nimariCookies();return false">Cookies</a></footer>
+<script src="/analytics.js?v=1"></script>
 <div class="toast" id="toast"></div>
 <div class="lb" id="lb" onclick="fecharZoom()"><button type="button" aria-label="Fechar">×</button><img id="lbImg" alt=""></div>
 
@@ -384,6 +385,7 @@
     else cart.push({ key, id: P.id, nome: P.nome, tamanho: tam, cor, preco: P.preco, imagem: P.imagem || FALLBACK, estoque: lim ?? null, qty: S.qty });
     try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (_) { toast('Não foi possível salvar a sacola neste navegador.'); return false; }
     contarSacola();
+    if (window.nimariTrack) nimariTrack('add_to_cart', { currency: 'BRL', value: Number(P.preco) * S.qty, items: [{ item_id: String(P.id), item_name: P.nome, price: Number(P.preco), quantity: S.qty, item_variant: [tam, cor].filter(Boolean).join(' / ') || undefined }] });
     return true;
   }
 
@@ -451,6 +453,7 @@
   contarSacola();
   render();
   guardarVisto();
+  if (window.nimariTrack) nimariTrack('view_item', { currency: 'BRL', value: Number(P.preco), items: [{ item_id: String(P.id), item_name: P.nome, price: Number(P.preco), item_category: P.categoria || undefined }] });
 })();
 </script>
 </body>
