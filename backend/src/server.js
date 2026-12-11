@@ -2393,6 +2393,9 @@ app.get(
 
     const url = absUrl(req, p.url);
     const img = absUrl(req, `/og/${p.id}.jpg`);
+    const wa = ehWhatsApp(req);
+    const imgMeta = wa ? absUrl(req, `/og/${p.id}.jpg?wa=1`) : img;
+    const imgAlt = wa ? OG_WA_ALTURA : 630;
     const precoTxt = fmtBRL(p.preco);
     const desc = (p.descricao || `${p.nome} na NIMARI — cosméticos e moda íntima.`).replace(/\s+/g, ' ').slice(0, 180);
     const titulo = `${p.nome} · ${precoTxt} · NIMARI`;
@@ -2422,9 +2425,9 @@ app.get(
 <meta property="og:title" content="${escHtml(`${p.nome} · ${precoTxt}`)}">
 <meta property="og:description" content="${escHtml(desc)}">
 <meta property="og:url" content="${escHtml(url)}">
-<meta property="og:image" content="${escHtml(img)}">
+<meta property="og:image" content="${escHtml(imgMeta)}">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:height" content="${imgAlt}">
 <meta property="product:price:amount" content="${p.preco.toFixed(2)}">
 <meta property="product:price:currency" content="BRL">
 <meta name="twitter:card" content="summary_large_image">
@@ -2439,17 +2442,36 @@ app.get(
     html = html
       .replace('<!--META-->', () => meta)
       .replace('<!--DATA-->', () => `<script type="application/json" id="dadosProduto">${jsonSeguro({ produto: p, relacionados, url, wppLoja: process.env.WPP_NUMBER || '5598985631126' })}</script>`);
-    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }).send(html);
+    res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', Vary: 'User-Agent' }).send(html);
   })
 );
 
-// Imagem de prévia (1200x630, JPEG) para WhatsApp/Instagram/Facebook — o WhatsApp lida melhor com JPEG do que com WebP
+// Imagem de prévia (JPEG) para WhatsApp/Instagram/Facebook — o WhatsApp lida melhor com JPEG do que com WebP.
+// Padrão: 1200x630 (formato horizontal que todas as redes aceitam).
+// Versão "wa=1": mais alta (1200 x OG_WA_ALTURA), usada só quando quem busca a prévia é o WhatsApp,
+// para o produto aparecer maior no status e na conversa. As outras redes continuam com a versão padrão.
+const OG_WA_ALTURA = Math.min(1200, Math.max(630, Number(process.env.OG_WA_ALTURA) || 900));
+const ehWhatsApp = (req) => /whatsapp/i.test(String(req.get('user-agent') || ''));
+
+async function comporOg(buf, whatsapp) {
+  const JPEG = { quality: 82, mozjpeg: true };
+  if (!whatsapp) {
+    return sharp(buf).resize(1200, 630, { fit: 'contain', background: '#FFFAF8' }).jpeg(JPEG).toBuffer();
+  }
+  const alt = OG_WA_ALTURA;
+  // fundo: a própria foto ampliada e desfocada; frente: a foto inteira, sem cortes, no maior tamanho possível
+  const fundo = await sharp(buf).resize(1200, alt, { fit: 'cover' }).blur(28).toBuffer();
+  const frente = await sharp(buf).resize(1200, alt, { fit: 'inside' }).toBuffer();
+  return sharp(fundo).composite([{ input: frente, gravity: 'center' }]).jpeg(JPEG).toBuffer();
+}
+
 const ogCache = new Map();
 app.get(
   '/og/:id.jpg',
   wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(404).end();
+    const whatsapp = req.query.wa === '1';
     const logo = () => res.sendFile(path.join(PUBLIC_ROOT, 'img', 'og-nimari.jpg'));
     const r = await pool.query('SELECT imagem, imagens FROM produtos WHERE ativo = TRUE AND id = $1', [id]);
     if (!r.rows.length) return res.status(404).end();
@@ -2457,17 +2479,14 @@ app.get(
     const m = String(origem || '').match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+\.webp)$/);
     if (!m || !PASTAS.has(m[1]) || !r2Client || !R2_BUCKET_NAME) return logo();
 
-    const chave = `${m[1]}/${m[2]}`;
+    const chave = `${m[1]}/${m[2]}${whatsapp ? `#wa${OG_WA_ALTURA}` : ''}`;
     let jpg = ogCache.get(chave);
     if (!jpg) {
       try {
-        const obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: chave }));
+        const obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: `${m[1]}/${m[2]}` }));
         const chunks = [];
         for await (const c of obj.Body) chunks.push(c);
-        jpg = await sharp(Buffer.concat(chunks))
-          .resize(1200, 630, { fit: 'contain', background: '#FFFAF8' })
-          .jpeg({ quality: 82, mozjpeg: true })
-          .toBuffer();
+        jpg = await comporOg(Buffer.concat(chunks), whatsapp);
         if (ogCache.size >= 150) ogCache.delete(ogCache.keys().next().value);
         ogCache.set(chave, jpg);
       } catch (err) {
