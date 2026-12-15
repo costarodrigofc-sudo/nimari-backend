@@ -57,7 +57,7 @@ html { scroll-padding-top: calc(84px + var(--bar)); }
   display: flex; flex-direction: column; gap: 4px; z-index: 2;
   transition: transform .75s var(--ease), opacity .75s var(--ease), box-shadow .75s;
 }
-.hv-slide[data-pos="0"] { z-index: 3; }z
+.hv-slide[data-pos="0"] { z-index: 3; }
 .hv-slide[data-pos="m"] { transform: translateY(-50%) translateX(calc(var(--gap) * -1)) scale(.8); opacity: .7; z-index: 1; cursor: pointer; box-shadow: 0 10px 26px rgba(120,80,70,.14); }
 .hv-slide[data-pos="p"] { transform: translateY(-50%) translateX(var(--gap)) scale(.8); opacity: .7; z-index: 1; cursor: pointer; box-shadow: 0 10px 26px rgba(120,80,70,.14); }
 .hv-slide.longe { opacity: 0; pointer-events: none; }
