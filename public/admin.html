@@ -189,7 +189,17 @@
     .hello { color: var(--mut); font-size: .9rem; margin: -10px 0 18px; }
     .hidden { display: none !important; }
     @media (max-width: 560px) { .row { flex-wrap: wrap; } .row .acts { width: 100%; display: flex; gap: 8px; } }
-  </style>
+  
+.ia-box{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.ia-box input{flex:1 1 240px;min-width:0}
+.ia-prev{margin-top:10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.04)}
+.ia-prev.hidden{display:none}
+.ia-titulo{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:#a89b94;margin-bottom:6px}
+.ia-texto{white-space:pre-wrap;font-size:.92rem;line-height:1.5;color:#f1ebe7}
+.ia-conf{margin:10px 0 0;padding-left:18px;font-size:.82rem;color:#e0b070}
+.ia-conf:empty{display:none}
+.ia-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+</style>
 </head>
 <body>
 <div class="shell" id="shell">
@@ -273,7 +283,22 @@
         <div><label for="f-badge">Selo</label><select id="f-badge"></select></div>
         <div><label for="f-marca">Marca (opcional)</label><input id="f-marca" maxlength="100"></div>
         <div><label for="f-estoque">Estoque (opcional)</label><input id="f-estoque" inputmode="numeric" placeholder="Em branco = não controlar"><div class="hint">0 marca como esgotado automaticamente.</div></div>
-        <div class="full"><label for="f-desc">Descrição</label><textarea id="f-desc" maxlength="2000"></textarea></div>
+        <div class="full"><label for="f-desc">Descrição</label><textarea id="f-desc" maxlength="2000"></textarea>
+          <div class="ia-box">
+            <input id="f-ia-dicas" maxlength="600" placeholder="Dicas para a IA (opcional): ex. algodão, gola alta, modelagem solta">
+            <button type="button" class="btn sec sm" id="btnIA" onclick="gerarDescricaoIA()">Gerar descrição com IA</button>
+          </div>
+          <div class="hint">A IA olha a primeira foto e o que você informar. Sempre revise o texto antes de usar.</div>
+          <div id="iaPreview" class="ia-prev hidden">
+            <div class="ia-titulo">Sugestão da IA</div>
+            <div id="iaTexto" class="ia-texto"></div>
+            <ul id="iaConfirmar" class="ia-conf"></ul>
+            <div class="ia-acoes">
+              <button type="button" class="btn sm" onclick="usarDescricaoIA()">Usar este texto</button>
+              <button type="button" class="btn sec sm" onclick="gerarDescricaoIA()">Gerar outra</button>
+              <button type="button" class="btn sec sm" onclick="descartarDescricaoIA()">Descartar</button>
+            </div>
+          </div></div>
         <div><label for="f-wpp">WhatsApp específico (opcional)</label><input id="f-wpp" placeholder="5598..." inputmode="numeric"></div>
         <div><label for="f-mp">Link Mercado Pago (opcional)</label><input id="f-mp" placeholder="https://..."></div>
         <div class="full">
@@ -503,6 +528,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=11"></script>
+<script src="admin.js?v=12"></script>
 </body>
 </html>

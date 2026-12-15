@@ -648,6 +648,118 @@ app.post(
   })
 );
 
+// ==========================================
+// GERADOR DE DESCRIÇÃO COM IA (Anthropic)
+// Precisa da variável ANTHROPIC_API_KEY. Modelo opcional em ANTHROPIC_MODEL.
+// ==========================================
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+const iaLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas gerações em pouco tempo. Aguarde alguns minutos e tente de novo.' },
+});
+
+const IA_SISTEMA = `Você escreve descrições de produtos para a NIMARI, loja online de cosméticos e moda íntima e feminina no Maranhão.
+Tom: elegante, acolhedor e claro, em português do Brasil. Sem emojis, sem gírias e sem exageros.
+
+REGRAS OBRIGATÓRIAS
+1. Use SOMENTE fatos visíveis na foto ou escritos nos dados do lojista. Nunca invente composição do tecido, medidas, tabela de tamanhos, marca, origem, certificações, ingredientes, modo de uso, validade, garantia ou benefícios. Se faltar uma informação importante, não escreva sobre ela e liste em "confirmar".
+2. Cosméticos: não prometa efeito terapêutico, médico ou estético (clarear, tratar, curar, rejuvenescer, emagrecer, eliminar etc.) e não cite doenças. Descreva apenas o que foi informado ou é visível (embalagem, textura, fragrância, finalidade geral).
+3. Estrutura: a primeira frase traz o nome do produto e seu principal atributo (ajuda na busca do Google). Depois, 1 ou 2 parágrafos curtos sobre aparência e uso, e sugestões de como combinar quando fizer sentido (sem afirmar fatos). Se houver cores ou tamanhos informados, feche com uma linha curta com eles.
+4. No máximo 650 caracteres. Não mencione preço, frete, promoções nem a palavra "NIMARI" mais de uma vez.
+5. Se existir uma descrição atual, reescreva e melhore mantendo os fatos dela.
+6. Responda APENAS com JSON válido, sem texto antes ou depois, neste formato:
+{"descricao":"...","confirmar":["..."]}
+"confirmar" é uma lista com no máximo 4 itens curtos do que o lojista deveria conferir ou acrescentar (por exemplo: composição do tecido, medidas). Se não houver, use [].`;
+
+async function imagemParaIA(url) {
+  const m = String(url || '').match(/^\/media\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+\.webp)$/);
+  if (!m || !PASTAS.has(m[1]) || !r2Client || !R2_BUCKET_NAME) return null;
+  try {
+    const obj = await r2Client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: `${m[1]}/${m[2]}` }));
+    const buf = Buffer.from(await obj.Body.transformToByteArray());
+    const jpg = await sharp(buf).resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+    return jpg.toString('base64');
+  } catch (err) {
+    console.warn('[ia] foto indisponível:', err.message);
+    return null;
+  }
+}
+
+app.post(
+  '/api/produtos/gerar-descricao',
+  requireAdmin,
+  iaLimiter,
+  wrap(async (req, res) => {
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) {
+      return res.status(503).json({ error: 'O gerador ainda não está ativado. Falta a variável ANTHROPIC_API_KEY na Railway.' });
+    }
+    const b = req.body || {};
+    const nome = text(b.nome, 200);
+    if (!nome) return res.status(400).json({ error: 'Preencha o nome do produto antes de gerar a descrição.' });
+
+    const linhas = [
+      `Produto: ${nome}`,
+      b.categoria ? `Categoria: ${text(b.categoria, 60)}` : '',
+      b.subcategoria ? `Subcategoria: ${text(b.subcategoria, 60)}` : '',
+      b.marca ? `Marca: ${text(b.marca, 100)}` : '',
+      b.tamanhos ? `Tamanhos disponíveis: ${text(b.tamanhos, 120)}` : '',
+      b.cores ? `Cores disponíveis: ${text(b.cores, 200)}` : '',
+      b.dicas ? `Informações dadas pelo lojista: ${text(b.dicas, 600)}` : '',
+      b.descricaoAtual ? `Descrição atual: ${text(b.descricaoAtual, 1200)}` : '',
+    ].filter(Boolean);
+
+    const foto = await imagemParaIA(b.imagem);
+    const conteudo = [];
+    if (foto) conteudo.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: foto } });
+    conteudo.push({ type: 'text', text: linhas.join('\n') });
+
+    let resp;
+    try {
+      resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({
+          model: ANTHROPIC_MODEL,
+          max_tokens: 900,
+          system: IA_SISTEMA,
+          messages: [{ role: 'user', content: conteudo }],
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+    } catch (err) {
+      console.error('[ia] falha de rede:', err.message);
+      return res.status(504).json({ error: 'O serviço de IA demorou a responder. Tente de novo em instantes.' });
+    }
+    if (!resp.ok) {
+      const corpo = await resp.text().catch(() => '');
+      console.error('[ia] erro da API', resp.status, corpo.slice(0, 300));
+      const msg =
+        resp.status === 401 ? 'Chave de IA inválida. Confira a variável ANTHROPIC_API_KEY na Railway.'
+        : resp.status === 402 || /credit|billing/i.test(corpo) ? 'Sem crédito na conta da Anthropic. Adicione créditos no console.'
+        : resp.status === 429 || resp.status === 529 ? 'O serviço de IA está ocupado. Tente de novo em um minuto.'
+        : 'Não foi possível gerar a descrição agora.';
+      return res.status(502).json({ error: msg });
+    }
+    const data = await resp.json();
+    const bruto = (Array.isArray(data.content) ? data.content : []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    let saida = null;
+    try {
+      const i = bruto.indexOf('{');
+      const j = bruto.lastIndexOf('}');
+      saida = JSON.parse(bruto.slice(i, j + 1));
+    } catch (_) { /* cai no erro abaixo */ }
+    const descricao = saida && typeof saida.descricao === 'string' ? saida.descricao.trim().slice(0, 2000) : '';
+    if (!descricao) return res.status(502).json({ error: 'A IA devolveu uma resposta inesperada. Tente gerar de novo.' });
+    const confirmar = Array.isArray(saida.confirmar) ? saida.confirmar.map((x) => text(x, 160)).filter(Boolean).slice(0, 4) : [];
+    if (!foto && b.imagem) confirmar.unshift('Não consegui ver a foto; o texto usou só o que você informou.');
+    res.json({ descricao, confirmar });
+  })
+);
+
 // Importação em lote (upsert por SKU; sem SKU, usa nome+categoria)
 app.post(
   '/api/produtos/batch',

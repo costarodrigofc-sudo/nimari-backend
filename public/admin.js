@@ -386,7 +386,8 @@
   function limparForm() {
     editId = null;
     imagens = [];
-    ['f-nome', 'f-preco', 'f-antigo', 'f-custo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp'].forEach((id) => ($(id).value = ''));
+    ['f-nome', 'f-preco', 'f-antigo', 'f-custo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp', 'f-ia-dicas'].forEach((id) => ($(id).value = ''));
+    if (window.descartarDescricaoIA) window.descartarDescricaoIA();
     $('f-cat').value = 'cosmeticos';
     syncSubs('');
     $('f-badge').value = 'none';
@@ -456,6 +457,53 @@
   window.imgRemover = function (i) {
     imagens.splice(i, 1);
     renderImagens();
+  };
+
+  /* ── GERADOR DE DESCRIÇÃO COM IA ── */
+  let iaSugestao = '';
+  window.gerarDescricaoIA = async function () {
+    const nome = $('f-nome').value.trim();
+    if (!nome) { toast('Preencha o nome do produto primeiro.', true); $('f-nome').focus(); return; }
+    const btn = $('btnIA');
+    const rotulo = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Gerando...';
+    try {
+      const catSel = $('f-cat').selectedOptions[0];
+      const subSel = $('f-sub').selectedOptions[0];
+      const tamanhos = [...new Set(variacoes.map((v) => v.tamanho).filter(Boolean))].join(', ');
+      const cores = [...new Set(variacoes.map((v) => v.cor).filter(Boolean))].join(', ');
+      const r = await api('/produtos/gerar-descricao', {
+        method: 'POST',
+        body: JSON.stringify({
+          nome,
+          categoria: catSel ? catSel.textContent : '',
+          subcategoria: subSel && subSel.value ? subSel.textContent : '',
+          marca: $('f-marca').value.trim(),
+          tamanhos, cores,
+          dicas: $('f-ia-dicas').value.trim(),
+          descricaoAtual: $('f-desc').value.trim(),
+          imagem: imagens[0] || '',
+        }),
+      });
+      iaSugestao = r.descricao;
+      $('iaTexto').textContent = r.descricao;
+      $('iaConfirmar').innerHTML = (r.confirmar || []).map((t) => `<li>Conferir: ${esc(t)}</li>`).join('');
+      $('iaPreview').classList.remove('hidden');
+    } catch (e) {
+      toast(e.message || 'Não foi possível gerar a descrição.', true);
+    } finally {
+      btn.disabled = false; btn.textContent = rotulo;
+    }
+  };
+  window.usarDescricaoIA = function () {
+    if (!iaSugestao) return;
+    $('f-desc').value = iaSugestao;
+    descartarDescricaoIA();
+    toast('Descrição aplicada. Revise e salve o produto.');
+  };
+  window.descartarDescricaoIA = function () {
+    iaSugestao = '';
+    $('iaPreview').classList.add('hidden');
   };
 
   window.enviarImagens = async function (input) {
