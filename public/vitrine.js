@@ -54,6 +54,83 @@
     window.setFilter = function () { const r = original.apply(this, arguments); renderChips(); return r; };
   }
 
+
+  /* ── barra de categorias fixa (desktop) ── */
+  const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m6 9 6 6 6-6"/></svg>';
+  function contagem(sub) { const el = $('cnt-' + sub); const m = el && /\d+/.exec(el.textContent); return m ? Number(m[0]) : 0; }
+  function carregado() { return !!(window.state && window.state.produtos && window.state.produtos.length); }
+  function renderBar() {
+    const box = $('catbarIn');
+    if (!box || !window.state) return;
+    const st = window.state, subs = subItens(), ok = carregado();
+    const modo = ($('sortSelect') || {}).value || 'relevancia';
+    const visiveis = (lista) => lista.filter((x) => !ok || contagem(x.sub) > 0);
+    const dropdown = (cat, titulo, lista, labelGeral) => {
+      const v = visiveis(lista);
+      if (!v.length) return '';
+      const ativoGrupo = st.filterCat === cat && modo !== 'novo' && modo !== 'oferta';
+      return `<div class="cb-item"><button type="button" class="cb-btn ${ativoGrupo ? 'on' : ''}" aria-haspopup="true">${titulo} ${CHEV}</button>
+        <div class="cb-drop"><button type="button" class="ver" data-a="g" data-c="${cat}" data-l="${esc(labelGeral)}">Ver tudo</button>` +
+        v.map((x) => `<button type="button" class="${st.filterSub === x.sub && ativoGrupo ? 'on' : ''}" data-a="s" data-c="${x.cat}" data-s="${x.sub}" data-l="${esc(x.label)}"><span>${esc(x.nome)}</span>${ok ? `<span class="n">${contagem(x.sub)}</span>` : ''}</button>`).join('') +
+        '</div></div>';
+    };
+    const cosm = subs.filter((x) => x.cat === 'cosmeticos');
+    const intima = subs.filter((x) => x.cat === 'confeccao' && x.sub !== 'moda-fem');
+    const modaFem = subs.find((x) => x.sub === 'moda-fem');
+    const kits = subs.filter((x) => x.cat === 'kit');
+    const simples = (txt, attrs, on) => `<div class="cb-item"><button type="button" class="cb-btn ${on ? 'on' : ''}" ${attrs}>${txt}</button></div>`;
+    const todosOn = st.filterCat === 'all' && modo !== 'novo' && modo !== 'oferta';
+    let html = simples('Todos', 'data-a="all"', todosOn);
+    html += dropdown('cosmeticos', 'Cosméticos', cosm, 'Cosméticos');
+    html += dropdown('confeccao', 'Moda íntima', intima, 'Moda Íntima & Confecção');
+    if (modaFem && visiveis([modaFem]).length) html += simples('Moda feminina', `data-a="s" data-c="confeccao" data-s="moda-fem" data-l="${esc(modaFem.label)}"`, st.filterSub === 'moda-fem' && modo !== 'novo' && modo !== 'oferta');
+    if (visiveis(kits).length) html += simples('Kits', 'data-a="g" data-c="kit" data-l="Kits"', st.filterCat === 'kit');
+    html += simples('Ofertas', 'data-a="m" data-m="oferta"', modo === 'oferta');
+    html += simples('Novidades', 'data-a="m" data-m="novo"', modo === 'novo');
+    box.innerHTML = html;
+  }
+  function irCatalogo() { const a = $('colecao'); if (a) a.scrollIntoView({ behavior: 'smooth' }); }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('#catbar button');
+    if (!b) { document.querySelectorAll('#catbar .cb-item.open').forEach((i) => i.classList.remove('open')); return; }
+    if (b.hasAttribute('aria-haspopup')) { // toque: abre/fecha
+      const it = b.parentElement, abre = !it.classList.contains('open');
+      document.querySelectorAll('#catbar .cb-item.open').forEach((i) => i.classList.remove('open'));
+      it.classList.toggle('open', abre); return;
+    }
+    const a = b.dataset.a, sel = $('sortSelect');
+    document.querySelectorAll('#catbar .cb-item.open').forEach((i) => i.classList.remove('open'));
+    if (document.activeElement) document.activeElement.blur();
+    if (!window.setFilter) return;
+    if (a === 'm') { if (sel) sel.value = b.dataset.m; window.setFilter('all', 'all', b.dataset.m === 'oferta' ? 'Ofertas' : 'Novidades'); }
+    else {
+      if (sel && (sel.value === 'novo' || sel.value === 'oferta')) sel.value = 'relevancia';
+      if (a === 'all') window.setFilter('all', 'all', 'Todos os Produtos');
+      else if (a === 'g') window.setFilter(b.dataset.c, 'all', b.dataset.l);
+      else window.setFilter(b.dataset.c, b.dataset.s, b.dataset.l);
+    }
+    irCatalogo();
+  });
+  // esconde ao rolar para baixo, volta ao rolar para cima
+  (function () {
+    let ult = window.scrollY;
+    window.addEventListener('scroll', () => {
+      const bar = $('catbar'); if (!bar) return;
+      const y = window.scrollY;
+      if (Math.abs(y - ult) < 8) return;
+      bar.classList.toggle('oculta', y > ult && y > 220);
+      ult = y;
+    }, { passive: true });
+  })();
+  if (typeof window.setFilter === 'function') {
+    const o2 = window.setFilter;
+    window.setFilter = function () { const r = o2.apply(this, arguments); renderBar(); return r; };
+  }
+  if (typeof window.applySortAndFilter === 'function') {
+    const o3 = window.applySortAndFilter;
+    window.applySortAndFilter = function () { const r = o3.apply(this, arguments); renderBar(); return r; };
+  }
+
   /* ── dados dos produtos: contagem das categorias e cartões do topo ── */
   function aplicarProdutos(lista) {
     const ativos = lista.filter((p) => p && p.ativo !== false);
@@ -153,5 +230,5 @@
     if (tentativas > 0) setTimeout(() => esperarProdutos(tentativas - 1), 400);
   }
 
-  window.addEventListener('DOMContentLoaded', () => { renderChips(); esperarProdutos(40); });
+  window.addEventListener('DOMContentLoaded', () => { renderChips(); renderBar(); esperarProdutos(40); });
 })();

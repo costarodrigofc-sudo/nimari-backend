@@ -5,17 +5,18 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:        #FFFAF8;
-  --bg-soft:   #FAF4F2;
+  --bg:        #FDFCFA;
+  --bg-soft:   #F7F6F3;
   --rose:      #EAD7D1;
   --rose-dark: #D4B8B0;
+  --rose-text:  #946654;
   --rose-deep: #C4A090;
   --gold:      #C9A96E;
   --gold-lt:   #E8D5B0;
   --ink:       #2D2D2D;
   --ink-lt:    #6B6B6B;
   --white:     #FFFFFF;
-  --line:      rgba(234, 215, 209, 0.6);
+  --line:      rgba(222, 217, 211, 0.7);
 
   --ff-serif:   'Playfair Display', Georgia, serif;
   --ff-elegant: 'Cormorant Garamond', Georgia, serif;
@@ -23,8 +24,8 @@
 
   --radius:    14px;
   --radius-sm: 8px;
-  --shadow-sm: 0 2px 14px rgba(180, 140, 130, 0.10);
-  --shadow-md: 0 18px 44px rgba(180, 140, 130, 0.22);
+  --shadow-sm: 0 2px 14px rgba(60, 50, 45, 0.07);
+  --shadow-md: 0 18px 44px rgba(60, 50, 45, 0.14);
   --ease:      cubic-bezier(.22, 1, .36, 1);
 }
 
@@ -56,13 +57,13 @@ button, input, select { font-family: inherit; }
 /* ── HEADER ── */
 header {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-  background: rgba(255, 250, 248, 0.88);
+  background: rgba(253, 252, 250, 0.88);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
   transition: box-shadow .3s;
 }
-header.scrolled { box-shadow: 0 4px 24px rgba(180, 140, 130, 0.14); }
+header.scrolled { box-shadow: 0 4px 24px rgba(60, 50, 45, 0.14); }
 
 .header-inner {
   max-width: 1200px; margin: 0 auto; padding: 0 2rem; height: 72px;
@@ -100,9 +101,9 @@ header.scrolled { box-shadow: 0 4px 24px rgba(180, 140, 130, 0.14); }
 
 .mobile-menu {
   display: none; position: fixed; top: 72px; left: 0; right: 0;
-  background: rgba(255, 250, 248, 0.98); backdrop-filter: blur(12px);
+  background: rgba(253, 252, 250, 0.98); backdrop-filter: blur(12px);
   padding: 1.5rem 2rem 2rem; z-index: 99; flex-direction: column; gap: 1.2rem;
-  border-bottom: 1px solid var(--rose); box-shadow: 0 16px 30px rgba(180, 140, 130, .12);
+  border-bottom: 1px solid var(--rose); box-shadow: 0 16px 30px rgba(60, 50, 45, .12);
 }
 .mobile-menu.open { display: flex; }
 .mobile-menu a {
@@ -117,8 +118,8 @@ header.scrolled { box-shadow: 0 4px 24px rgba(180, 140, 130, 0.14); }
   display: grid; grid-template-columns: 1.05fr .95fr; align-items: center;
   padding-top: 72px; overflow: hidden;
   background:
-    radial-gradient(900px 560px at 88% 25%, #F6E4DE 0%, transparent 62%),
-    radial-gradient(600px 400px at 0% 100%, #FBEFEA 0%, transparent 70%),
+    radial-gradient(900px 560px at 88% 25%, #F3F1EE 0%, transparent 62%),
+    radial-gradient(600px 400px at 0% 100%, #F8F7F4 0%, transparent 70%),
     var(--bg);
 }
 .hero-content { padding: 4rem 3rem 4rem 5rem; max-width: 640px; }
@@ -586,3 +587,223 @@ footer { background: #1A1A1A; padding: 4rem 2rem 2rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* ══════════════════════════════════════════════
+   NIMARI — Patch de cards, selos e carrinho
+   Colar no FINAL do public/styles.css
+   ══════════════════════════════════════════════ */
+
+/* ── CARD DE PRODUTO ── */
+.product-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(60, 50, 45, 0.08);
+}
+
+.product-img-wrap {
+  aspect-ratio: 1 / 1;
+  background: var(--white);
+}
+.product-img-wrap .product-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.product-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 1.1rem 1.2rem 1.3rem;
+}
+
+.product-cat {
+  font-family: var(--ff-sans);
+  font-size: 0.63rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rose-deep);
+  margin-bottom: 0.4rem;
+}
+
+.product-body .product-name {
+  font-family: var(--ff-serif);
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  margin-bottom: 0.4rem;
+}
+
+.product-body .product-desc {
+  font-family: var(--ff-sans);
+  font-size: 0.75rem;
+  font-weight: 300;
+  line-height: 1.55;
+  color: var(--ink-lt);
+  margin-bottom: 0.8rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.product-price-row {
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+
+/* ── BOTÕES DO CARD ── */
+.product-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.btn-add-cart,
+.btn-details {
+  font-family: var(--ff-sans);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.7rem 0.4rem;
+  cursor: pointer;
+  transition: background 0.25s, color 0.25s, border-color 0.25s;
+}
+
+.btn-add-cart {
+  background: var(--ink);
+  color: var(--white);
+  border: 1.5px solid var(--ink);
+}
+.btn-add-cart:hover {
+  background: var(--rose-deep);
+  border-color: var(--rose-deep);
+}
+
+.btn-details {
+  background: transparent;
+  color: var(--ink);
+  border: 1.5px solid var(--rose-dark);
+}
+.btn-details:hover {
+  background: var(--rose);
+  border-color: var(--rose-deep);
+}
+
+/* ── SELOS (Novo, Oferta, Mais Vendido, Esgotado) ── */
+.product-badge.badge-novo     { background: var(--rose-deep); }
+.product-badge.badge-oferta   { background: #B85C5C; }
+.product-badge.badge-vendido  { background: var(--gold); }
+.product-badge.badge-esgotado { background: #555; }
+
+/* ── CARRINHO ── */
+.cart-item {
+  grid-template-columns: 64px 1fr;
+}
+.cart-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.cart-item-qty {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.cart-item-qty button {
+  width: 24px;
+  height: 24px;
+  background: var(--rose);
+  border: none;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+  transition: background 0.2s;
+}
+.cart-item-qty button:hover {
+  background: var(--rose-dark);
+}
+.cart-item-qty span {
+  min-width: 22px;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+/* Campo de endereço no carrinho (mesmo estilo do nome) */
+.cart-name-input:focus {
+  outline: none;
+  border-color: var(--rose-deep);
+}
+
+/* ── MOBILE ── */
+@media (max-width: 500px) {
+  .product-body { padding: 0.6rem 0.5rem 0.8rem; }
+  .product-body .product-name {
+    font-size: 0.74rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .product-cat { font-size: 0.55rem; }
+  .product-body .product-desc { display: none; }
+  .product-actions { grid-template-columns: 1fr; gap: 0.35rem; }
+  .btn-add-cart,
+  .btn-details { font-size: 0.62rem; padding: 0.6rem 0.3rem; }
+}
+/* ══════════════════════════════════════════════
+   NIMARI — Patch de estoque
+   Colar no FINAL do public/styles.css
+   ══════════════════════════════════════════════ */
+
+/* aviso de poucas unidades */
+.product-stock-low {
+  font-size: .7rem; font-weight: 600; letter-spacing: .03em;
+  color: #B85C5C; margin: -.4rem 0 .7rem;
+}
+
+/* produto esgotado */
+.product-card.is-soldout .product-img { filter: grayscale(.85); opacity: .65; }
+.btn-add-cart:disabled,
+.btn-add-cart:disabled:hover {
+  background: #cfc8c6; border-color: #cfc8c6; color: #fff; cursor: not-allowed;
+}
+
+/* selos na janela de detalhes */
+.modal-badge.badge-novo     { background: var(--rose-deep); }
+.modal-badge.badge-oferta   { background: #B85C5C; }
+.modal-badge.badge-vendido  { background: var(--gold); }
+.modal-badge.badge-esgotado { background: #555; }
+.modal-cart-btn:disabled,
+.modal-cart-btn:disabled:hover { cursor: not-allowed; filter: none; transform: none; }
+/* ══════════════════════════════════════════════
+   NIMARI — Patch de variações (tamanho e cor)
+   Colar no FINAL do public/styles.css
+   ══════════════════════════════════════════════ */
+
+.var-group { margin-bottom: 1rem; }
+.var-label {
+  display: block; font-size: .68rem; font-weight: 600; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ink-lt); margin-bottom: .5rem;
+}
+.var-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.var-chip {
+  min-width: 46px; padding: .55rem .95rem; border: 1.5px solid var(--rose-dark);
+  background: var(--white); color: var(--ink); border-radius: 999px;
+  font-size: .78rem; font-weight: 500; cursor: pointer;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.var-chip:hover:not(:disabled) { border-color: var(--rose-deep); background: var(--rose); }
+.var-chip.sel { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.var-chip:disabled { opacity: .4; text-decoration: line-through; cursor: not-allowed; }
+.var-hint { font-size: .76rem; color: var(--ink-lt); min-height: 1.1rem; margin-bottom: .9rem; }
+.var-hint.warn { color: #B85C5C; font-weight: 600; }
+
+.cart-item-var { font-size: .72rem; color: var(--ink-lt); }
+
+/* aviso de privacidade no carrinho */
+.cart-lgpd { font-size: .68rem; color: var(--ink-lt); margin: -.4rem 0 .9rem; line-height: 1.4; }

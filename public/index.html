@@ -44,8 +44,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,700;1,400&family=Cormorant+Garamond:wght@300;400;500;600&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
 
   <!-- Styles -->
-  <link rel="stylesheet" href="styles.css?v=6">
-  <link rel="stylesheet" href="vitrine.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="vitrine.css?v=4">
   <!-- Faixa de avisos deslizante: CSS e JS aqui mesmo para funcionar independente dos outros arquivos -->
   <style id="topbar-css">
 .topbar {
@@ -107,6 +107,7 @@
     </div>
   </div>
 </header>
+<nav id="catbar" aria-label="Categorias"><div class="cb-in" id="catbarIn"></div></nav>
 
 <!-- Mobile Menu -->
 <div class="mobile-menu" id="mobileMenu">
@@ -124,7 +125,7 @@
       Realce sua beleza<br>com <em>elegância</em><br>e conforto
     </h1>
     <p class="hero-subtitle reveal delay-2 visible">
-      Na Nimari, você encontra as grandes marcas que já ama — Diamantes Lingerie, Marbelle, O Boticário, Natura e muito mais — reunidas em um só lugar, com praticidade e cuidado em cada entrega.
+      Na Nimari, você encontra as grandes marcas que já ama — Diamantes Lingerie, Marbelle, Mahogany, O Boticário, Natura e muito mais — reunidas em um só lugar, com praticidade e cuidado em cada entrega.
     </p>
     <div class="hero-actions reveal delay-3 visible">
       <a href="#colecao" class="btn-primary">Ver catálogo</a>
@@ -175,6 +176,27 @@
         <span class="ct-text">Combinações prontas para presentear, ou se presentear.</span>
         <span class="ct-cta">Ver produtos <i>→</i></span><span class="ct-count" data-count="kit"></span>
       </button>
+    </div>
+  </div>
+</section>
+
+<!-- ── BENEFITS & BRANDS ── -->
+<section class="benefits">
+      <div class="brands-carousel-wrap">
+      <div class="brands-track" id="brandsTrack">
+        <div class="brand-item"><span class="brand-name">O Boticário</span></div>
+        <div class="brand-item"><span class="brand-name">Natura</span></div>
+        <div class="brand-item"><span class="brand-name">Marbelle</span></div>
+        <div class="brand-item"><span class="brand-name">Diamantes Lingerie</span></div>
+        <div class="brand-item"><span class="brand-name">Eudora</span></div>
+        <div class="brand-item"><span class="brand-name">NIMARI</span></div>
+        <div class="brand-item"><span class="brand-name">O Boticário</span></div>
+        <div class="brand-item"><span class="brand-name">Natura</span></div>
+        <div class="brand-item"><span class="brand-name">Marbelle</span></div>
+        <div class="brand-item"><span class="brand-name">Diamantes Lingerie</span></div>
+        <div class="brand-item"><span class="brand-name">Eudora</span></div>
+        <div class="brand-item"><span class="brand-name">NIMARI</span></div>
+      </div>
     </div>
   </div>
 </section>
@@ -342,6 +364,24 @@
     </div>
   </div>
 </div>
+
+<!-- ── ABOUT ── -->
+<section class="about" id="sobre">
+  <div class="about-inner">
+    <!-- <div class="about-image reveal-left visible">
+      <img id="aboutSectionImg" src="favicon_io/android-chrome-512x512.png" alt="Sobre a NIMARI" onerror="this.style.display='none'">
+    </div> -->
+    <div class="reveal-right visible">
+      <p class="section-label">Nossa Essência</p>
+      <blockquote class="about-quote">"Nossa história começa em você!"</blockquote>
+      <p class="about-text">
+        A Nimari é o sonho de uma mulher que acredita que cuidar de si mesma é um ato de amor. E que toda mulher merece acesso ao melhor, sem abrir mão do preço justo.
+        Nascemos agora, mas nascemos com propósito: reunir as marcas que você já ama e apresentar aquelas que vão conquistar você, tudo em um só lugar, com a atenção e elegância que você merece.
+      </p>
+      <p class="about-signature">— Com amor, NIMARI ♥</p>
+    </div>
+  </div>
+</section>
 
 <!-- ── COMO COMPRAR ── -->
 <section class="how" id="como-comprar">
@@ -520,7 +560,7 @@
 </script>
 <script src="/analytics.js?v=1"></script>
 <script src="app.js?v=9"></script>
-<script src="vitrine.js?v=3"></script>
+<script src="vitrine.js?v=4"></script>
 <script>
 (function () {
   function montarTopbar() {
