@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -99,12 +99,12 @@
   window.trocarAba = function (aba) {
     const menu = aba === 'form' || aba === 'lote' ? 'lista' : aba;
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === menu));
-    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios', 'categorias'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
     const T = {
       painel: ['Painel inicial', 'Visão geral da loja'], lista: ['Produtos', 'Catálogo e estoque'],
       form: ['Produto', 'Cadastro e edição'], lote: ['Importar planilha', 'Cadastro em lote'],
       vendas: ['Vendas', 'Pedidos, pagamentos e recibos'], clientes: ['Clientes', 'Cadastro e histórico'],
-      config: ['Configurações', 'Dados da loja, recibo e backup'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
+      config: ['Configurações', 'Dados da loja, recibo e backup'], categorias: ['Subcategorias', 'Criar, renomear e organizar'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
     }[aba] || ['Painel', ''];
     $('pgTitulo').textContent = T[0];
     $('pgSub').textContent = T[1];
@@ -1432,8 +1432,78 @@
     toast('Logo removida. Clique em Salvar configurações.');
   };
 
+
+  /* ── SUBCATEGORIAS (editáveis) ── */
+  async function carregarSubs() {
+    try {
+      const r = await fetch(`${API}/subcategorias`, { cache: 'no-store' });
+      const lista = await r.json();
+      if (!Array.isArray(lista) || !lista.length) return;
+      Object.keys(SUBS).forEach((k) => { SUBS[k] = []; });
+      lista.forEach((x) => { (SUBS[x.categoria] = SUBS[x.categoria] || []).push([x.codigo, x.nome]); });
+    } catch (_) { /* mantém a lista padrão */ }
+  }
+  let scDados = [];
+  const CAT_ORDEM = ['cosmeticos', 'confeccao', 'kit'];
+  window.abrirCategorias = async function () {
+    trocarAba('categorias');
+    await renderCategorias();
+  };
+  async function renderCategorias() {
+    try { scDados = await api('/subcategorias-admin'); } catch (e) { $('catLista').innerHTML = `<p class="msg">Erro: ${esc(e.message)}</p>`; return; }
+    $('catLista').innerHTML = CAT_ORDEM.map((cat) => {
+      const itens = scDados.filter((x) => x.categoria === cat);
+      return `<div class="sc-grp"><h4>${esc(CAT_LABEL[cat])}</h4>` +
+        (itens.map((x, i) => `<div class="sc-row" id="sc-${x.id}">
+          <input value="${esc(x.nome)}" maxlength="60" id="sc-n-${x.id}" onkeydown="if(event.key==='Enter')scSalvar(${x.id})">
+          <span class="qt">${x.qtd} produto${x.qtd === 1 ? '' : 's'}</span>
+          <button type="button" class="btn sm sec" ${i === 0 ? 'disabled' : ''} onclick="scMover(${x.id},-1)" title="Subir">↑</button>
+          <button type="button" class="btn sm sec" ${i === itens.length - 1 ? 'disabled' : ''} onclick="scMover(${x.id},1)" title="Descer">↓</button>
+          <button type="button" class="btn sm" onclick="scSalvar(${x.id})">Salvar nome</button>
+          <button type="button" class="btn sm sec" onclick="scExcluir(${x.id})">Excluir</button>
+        </div>`).join('') || '<p class="hint">Nenhuma subcategoria.</p>') +
+        `<div class="sc-add"><input id="sc-novo-${cat}" maxlength="60" placeholder="Nova subcategoria em ${esc(CAT_LABEL[cat])}" onkeydown="if(event.key==='Enter')scCriar('${cat}')"><button type="button" class="btn sm" onclick="scCriar('${cat}')">Adicionar</button></div></div>`;
+    }).join('');
+  }
+  async function scRefresh() { await carregarSubs(); preencherSelects(); await renderCategorias(); }
+  window.scCriar = async function (cat) {
+    const nome = $(`sc-novo-${cat}`).value.trim();
+    if (!nome) return toast('Digite o nome da subcategoria.', true);
+    try { await api('/subcategorias-admin', { method: 'POST', body: JSON.stringify({ categoria: cat, nome }) }); toast('Subcategoria criada.'); await scRefresh(); } catch (e) { toast(e.message, true); }
+  };
+  window.scSalvar = async function (id) {
+    const nome = $(`sc-n-${id}`).value.trim();
+    try { await api(`/subcategorias-admin/${id}`, { method: 'PUT', body: JSON.stringify({ nome }) }); toast('Nome salvo.'); await scRefresh(); } catch (e) { toast(e.message, true); }
+  };
+  window.scMover = async function (id, d) {
+    const it = scDados.find((x) => x.id === id);
+    const grupo = scDados.filter((x) => x.categoria === it.categoria);
+    const i = grupo.findIndex((x) => x.id === id), j = i + d;
+    if (j < 0 || j >= grupo.length) return;
+    [grupo[i], grupo[j]] = [grupo[j], grupo[i]];
+    const ids = CAT_ORDEM.flatMap((c) => (c === it.categoria ? grupo : scDados.filter((x) => x.categoria === c)).map((x) => x.id));
+    try { await api('/subcategorias-ordem', { method: 'PUT', body: JSON.stringify({ ids }) }); await scRefresh(); } catch (e) { toast(e.message, true); }
+  };
+  window.scExcluir = async function (id) {
+    const it = scDados.find((x) => x.id === id);
+    if (!it) return;
+    if (it.qtd === 0) {
+      if (!confirm(`Excluir a subcategoria "${it.nome}"?`)) return;
+      try { await api(`/subcategorias-admin/${id}`, { method: 'DELETE' }); toast('Subcategoria excluída.'); await scRefresh(); } catch (e) { toast(e.message, true); }
+      return;
+    }
+    const opts = scDados.filter((x) => x.id !== id).map((x) => `<option value="${x.id}">${esc(CAT_LABEL[x.categoria])} › ${esc(x.nome)}</option>`).join('') + '<option value="nenhuma">Deixar sem subcategoria</option>';
+    $(`sc-${id}`).insertAdjacentHTML('beforeend', `<div class="sc-del">Mover os ${it.qtd} produto(s) para: <select id="sc-d-${id}">${opts}</select>
+      <button type="button" class="btn sm" onclick="scConfirmar(${id})">Mover e excluir</button><button type="button" class="btn sm sec" onclick="renderCategoriasPub()">Cancelar</button></div>`);
+  };
+  window.renderCategoriasPub = renderCategorias;
+  window.scConfirmar = async function (id) {
+    const dest = $(`sc-d-${id}`).value;
+    try { const r = await api(`/subcategorias-admin/${id}?mover=${encodeURIComponent(dest)}`, { method: 'DELETE' }); toast(`Excluída. ${r.movidos} produto(s) movido(s).`); await scRefresh(); carregarProdutos(); } catch (e) { toast(e.message, true); }
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
-    preencherSelects();
+    carregarSubs().then(() => { preencherSelects(); });
     atualizarTela();
     setInterval(() => { if (getToken()) carregarVendas(true); }, 60000);
   });

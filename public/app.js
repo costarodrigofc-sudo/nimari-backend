@@ -312,6 +312,35 @@
   }
 
   /* ── CARREGAMENTO (API + CACHE LOCAL) ── */
+  async function loadSubcats() {
+    try {
+      const res = await fetch(`${API_URL}/subcategorias`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const lista = await res.json();
+      if (!Array.isArray(lista) || !lista.length) return;
+      const NOMES = { cosmeticos: 'Cosméticos', confeccao: 'Confecção', kit: 'Kit' };
+      Object.keys(SUBCAT_LABELS).forEach((k) => delete SUBCAT_LABELS[k]);
+      lista.forEach((x) => { SUBCAT_LABELS[x.codigo] = `${NOMES[x.categoria] || x.categoria} › ${x.nome}`; });
+      Object.keys(NOMES).forEach((cat) => {
+        const box = document.getElementById(`sub-${cat}`);
+        if (!box) return;
+        box.innerHTML = '';
+        lista.filter((x) => x.categoria === cat).forEach((x) => {
+          const el = document.createElement('div');
+          el.className = 'sidebar-sub-item';
+          el.dataset.filter = cat; el.dataset.sub = x.codigo; el.dataset.label = SUBCAT_LABELS[x.codigo];
+          el.appendChild(document.createTextNode(`${x.nome} `));
+          const cnt = document.createElement('span');
+          cnt.className = 'sub-count'; cnt.id = `cnt-${x.codigo}`;
+          el.appendChild(cnt);
+          el.addEventListener('click', () => window.setFilter(cat, x.codigo, SUBCAT_LABELS[x.codigo]));
+          box.appendChild(el);
+        });
+      });
+      document.dispatchEvent(new CustomEvent('nimari:subcats'));
+    } catch (_) { /* mantém a lista padrão do HTML */ }
+  }
+
   async function loadProducts() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.products) || '[]');
@@ -934,7 +963,7 @@
     if (ham && mob) ham.addEventListener('click', () => mob.classList.toggle('open'));
     ensureWhatsappField();
     prefillCliente();
-    loadSavedConfig().then(loadProducts).then(() => {
+    loadSavedConfig().then(loadSubcats).then(loadProducts).then(() => {
       // vindo da página do produto: abre a sacola
       if (new URLSearchParams(location.search).get('sacola') === '1') {
         history.replaceState(null, '', location.pathname + location.hash);

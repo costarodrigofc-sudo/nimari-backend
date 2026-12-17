@@ -219,6 +219,49 @@ INSERT INTO config_loja (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
 async function ensureSchema() {
   await pool.query(SCHEMA_SQL);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS subcategorias_loja (
+      id SERIAL PRIMARY KEY,
+      categoria TEXT NOT NULL,
+      codigo TEXT NOT NULL UNIQUE,
+      nome TEXT NOT NULL,
+      ordem INTEGER NOT NULL DEFAULT 0
+    )`);
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM subcategorias_loja');
+  if (!rows[0].n) {
+    for (let i = 0; i < SUBCAT_PADRAO.length; i++) {
+      const [cat, cod, nome] = SUBCAT_PADRAO[i];
+      await pool.query('INSERT INTO subcategorias_loja (categoria, codigo, nome, ordem) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [cat, cod, nome, i]);
+    }
+  }
+  await carregarSubcats();
+}
+
+// ==========================================
+// SUBCATEGORIAS (editáveis no admin; as 3 categorias são fixas)
+// ==========================================
+const CATEGORIAS_FIXAS = ['cosmeticos', 'confeccao', 'kit'];
+const SUBCAT_PADRAO = [
+  ['cosmeticos', 'pele', 'Cuidados com a Pele'], ['cosmeticos', 'cabelo', 'Cuidados com o Cabelo'],
+  ['cosmeticos', 'perf-fem', 'Perfumaria Feminina'], ['cosmeticos', 'perf-masc', 'Perfumaria Masculina'],
+  ['cosmeticos', 'infantil-cosm', 'Infantil'], ['cosmeticos', 'outros-cosm', 'Outros'],
+  ['confeccao', 'moda-fem', 'Moda Feminina'], ['confeccao', 'intima-fem', 'Moda Íntima Feminina'],
+  ['confeccao', 'intima-inf', 'Moda Íntima Infantil'], ['confeccao', 'sutia', 'Sutiã'],
+  ['confeccao', 'calcinha', 'Calcinha'], ['confeccao', 'outros-conf', 'Outros'],
+  ['kit', 'kit-presente', 'Kit Presente'],
+];
+let SUBCATS = [];
+async function carregarSubcats() {
+  const { rows } = await pool.query('SELECT id, categoria, codigo, nome, ordem FROM subcategorias_loja ORDER BY ordem, id');
+  SUBCATS = rows;
+}
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// aceita o código ("sutia") ou o nome ("Sutiã") — útil na importação por planilha
+function resolverSub(categoria, sub) {
+  if (!sub) return '';
+  const n = semAcento(sub);
+  const it = SUBCATS.find((x) => x.categoria === categoria && (x.codigo === sub || semAcento(x.nome) === n));
+  return it ? it.codigo : '';
 }
 
 // Converte URLs antigas do R2 (R2_PUBLIC_URL/...) para /media/... (idempotente, roda a cada subida)
@@ -345,11 +388,6 @@ class ValidationError extends Error {
   }
 }
 
-const SUBCATEGORIAS = {
-  cosmeticos: ['pele', 'cabelo', 'perf-fem', 'perf-masc', 'infantil-cosm', 'outros-cosm'],
-  confeccao: ['intima-fem','moda-fem', 'intima-inf', 'sutia', 'calcinha', 'outros-conf'],
-  kit: ['kit-presente'],
-};
 const BADGES = new Set(['none', 'novo', 'oferta', 'vendido', 'esgotado']);
 
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -483,8 +521,8 @@ function validateProduct(f, opts = {}) {
   if (!nome) throw new ValidationError('O nome do produto é obrigatório.');
 
   const categoria = normalizeCategory(f.categoria);
-  const sub = text(f.subcategoria, 40);
-  const subcategoria = SUBCATEGORIAS[categoria].includes(sub) ? sub : '';
+  const sub = text(f.subcategoria, 80);
+  const subcategoria = resolverSub(categoria, sub);
 
   const preco = parsePrice(f.preco);
   if (preco < 0 || preco > 999999.99) throw new ValidationError('Preço fora do intervalo permitido.');
@@ -2402,6 +2440,81 @@ app.get('/api/config', (_req, res) => {
 
 app.get('/api/depoimentos', (_req, res) => res.json([]));
 
+// ---- Subcategorias ----
+app.get('/api/subcategorias', (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.json(SUBCATS.map((x) => ({ categoria: x.categoria, codigo: x.codigo, nome: x.nome })));
+});
+
+app.get('/api/subcategorias-admin', requireAdmin, wrap(async (_req, res) => {
+  const { rows } = await pool.query("SELECT subcategoria, COUNT(*)::int AS n FROM produtos WHERE subcategoria <> '' GROUP BY subcategoria");
+  const qtd = Object.fromEntries(rows.map((r) => [r.subcategoria, r.n]));
+  res.json(SUBCATS.map((x) => ({ ...x, qtd: qtd[x.codigo] || 0 })));
+}));
+
+app.post('/api/subcategorias-admin', requireAdmin, wrap(async (req, res) => {
+  const categoria = String(req.body?.categoria || '');
+  const nome = text(req.body?.nome, 60);
+  if (!CATEGORIAS_FIXAS.includes(categoria)) throw new ValidationError('Categoria inválida.');
+  if (!nome) throw new ValidationError('Informe o nome da subcategoria.');
+  if (SUBCATS.some((x) => x.categoria === categoria && semAcento(x.nome) === semAcento(nome))) throw new ValidationError('Já existe uma subcategoria com esse nome nessa categoria.');
+  const base = semAcento(nome).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'sub';
+  let codigo = base, i = 2;
+  while (SUBCATS.some((x) => x.codigo === codigo)) codigo = `${base}-${i++}`;
+  const ordem = SUBCATS.reduce((m, x) => Math.max(m, x.ordem), 0) + 1;
+  await pool.query('INSERT INTO subcategorias_loja (categoria, codigo, nome, ordem) VALUES ($1,$2,$3,$4)', [categoria, codigo, nome, ordem]);
+  await carregarSubcats();
+  res.status(201).json({ ok: true, codigo });
+}));
+
+app.put('/api/subcategorias-ordem', requireAdmin, wrap(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
+  for (let i = 0; i < ids.length; i++) await pool.query('UPDATE subcategorias_loja SET ordem = $1 WHERE id = $2', [i, ids[i]]);
+  await carregarSubcats();
+  res.json({ ok: true });
+}));
+
+app.put('/api/subcategorias-admin/:id', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const it = SUBCATS.find((x) => x.id === id);
+  if (!it) return res.status(404).json({ error: 'Subcategoria não encontrada.' });
+  const nome = text(req.body?.nome, 60);
+  if (!nome) throw new ValidationError('Informe o nome da subcategoria.');
+  if (SUBCATS.some((x) => x.id !== id && x.categoria === it.categoria && semAcento(x.nome) === semAcento(nome))) throw new ValidationError('Já existe uma subcategoria com esse nome nessa categoria.');
+  await pool.query('UPDATE subcategorias_loja SET nome = $1 WHERE id = $2', [nome, id]);
+  await carregarSubcats();
+  res.json({ ok: true });
+}));
+
+// Excluir: se houver produtos, exige ?mover=<id da subcategoria destino> ou ?mover=nenhuma
+app.delete('/api/subcategorias-admin/:id', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const it = SUBCATS.find((x) => x.id === id);
+  if (!it) return res.status(404).json({ error: 'Subcategoria não encontrada.' });
+  const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM produtos WHERE subcategoria = $1', [it.codigo]);
+  const n = rows[0].n;
+  const mover = String(req.query.mover || '');
+  if (n > 0 && !mover) return res.status(409).json({ error: `Há ${n} produto(s) nesta subcategoria. Escolha para onde movê-los.`, qtd: n });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (n > 0) {
+      if (mover === 'nenhuma') {
+        await client.query("UPDATE produtos SET subcategoria = '' WHERE subcategoria = $1", [it.codigo]);
+      } else {
+        const dest = SUBCATS.find((x) => x.id === Number(mover) && x.id !== id);
+        if (!dest) throw new ValidationError('Subcategoria de destino inválida.');
+        await client.query('UPDATE produtos SET categoria = $1, subcategoria = $2 WHERE subcategoria = $3', [dest.categoria, dest.codigo, it.codigo]);
+      }
+    }
+    await client.query('DELETE FROM subcategorias_loja WHERE id = $1', [id]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+  await carregarSubcats();
+  res.json({ ok: true, movidos: n });
+}));
+
+
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
 // ==========================================
@@ -2635,6 +2748,7 @@ app.use((req, res) => {
   }
   res.status(404).send('Não encontrado.');
 });
+
 
 // ==========================================
 // TRATAMENTO DE ERROS

@@ -17,6 +17,7 @@
   /* ── filtros em "chips" (celular) ── */
   function subItens() {
     return [...document.querySelectorAll('.sidebar-sub-item')].map((el) => {
+      if (el.dataset.label) return { cat: el.dataset.filter, sub: el.dataset.sub, label: el.dataset.label, nome: el.childNodes[0].textContent.trim() };
       const m = String(el.getAttribute('onclick') || '').match(/setFilter\('([^']*)','([^']*)','([^']*)'\)/);
       return m ? { cat: m[1], sub: m[2], label: m[3], nome: el.childNodes[0].textContent.trim() } : null;
     }).filter(Boolean);
@@ -82,7 +83,7 @@
     const todosOn = st.filterCat === 'all' && modo !== 'novo' && modo !== 'oferta';
     let html = simples('Todos', 'data-a="all"', todosOn);
     html += dropdown('cosmeticos', 'Cosméticos', cosm, 'Cosméticos');
-    html += dropdown('confeccao', 'Moda Feminina', intima, 'Moda Íntima & Confecção');
+    html += dropdown('confeccao', 'Moda íntima', intima, 'Moda Íntima & Confecção');
     if (modaFem && visiveis([modaFem]).length) html += simples('Moda feminina', `data-a="s" data-c="confeccao" data-s="moda-fem" data-l="${esc(modaFem.label)}"`, st.filterSub === 'moda-fem' && modo !== 'novo' && modo !== 'oferta');
     if (visiveis(kits).length) html += simples('Kits', 'data-a="g" data-c="kit" data-l="Kits"', st.filterCat === 'kit');
     html += simples('Ofertas', 'data-a="m" data-m="oferta"', modo === 'oferta');
@@ -230,5 +231,6 @@
     if (tentativas > 0) setTimeout(() => esperarProdutos(tentativas - 1), 400);
   }
 
+  document.addEventListener('nimari:subcats', () => { renderChips(); renderBar(); });
   window.addEventListener('DOMContentLoaded', () => { renderChips(); renderBar(); esperarProdutos(40); });
 })();

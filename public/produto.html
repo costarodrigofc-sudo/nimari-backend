@@ -452,6 +452,7 @@
 
   contarSacola();
   render();
+  fetch('/api/subcategorias').then((r) => r.json()).then((l) => { if (Array.isArray(l) && l.length) { Object.keys(SUB).forEach((k) => delete SUB[k]); l.forEach((x) => { SUB[x.codigo] = x.nome; }); render(); } }).catch(() => {});
   guardarVisto();
   if (window.nimariTrack) nimariTrack('view_item', { currency: 'BRL', value: Number(P.preco), items: [{ item_id: String(P.id), item_name: P.nome, price: Number(P.preco), item_category: P.categoria || undefined }] });
 })();
