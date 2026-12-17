@@ -82,7 +82,7 @@
     const todosOn = st.filterCat === 'all' && modo !== 'novo' && modo !== 'oferta';
     let html = simples('Todos', 'data-a="all"', todosOn);
     html += dropdown('cosmeticos', 'Cosméticos', cosm, 'Cosméticos');
-    html += dropdown('confeccao', 'Moda íntima', intima, 'Moda Íntima & Confecção');
+    html += dropdown('confeccao', 'Moda Feminina', intima, 'Moda Íntima & Confecção');
     if (modaFem && visiveis([modaFem]).length) html += simples('Moda feminina', `data-a="s" data-c="confeccao" data-s="moda-fem" data-l="${esc(modaFem.label)}"`, st.filterSub === 'moda-fem' && modo !== 'novo' && modo !== 'oferta');
     if (visiveis(kits).length) html += simples('Kits', 'data-a="g" data-c="kit" data-l="Kits"', st.filterCat === 'kit');
     html += simples('Ofertas', 'data-a="m" data-m="oferta"', modo === 'oferta');
