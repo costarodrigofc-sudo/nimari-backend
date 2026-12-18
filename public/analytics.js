@@ -67,9 +67,9 @@
     b.setAttribute('role', 'dialog');
     b.setAttribute('aria-label', 'Aviso de cookies');
     b.innerHTML =
-      '<p>Usamos <strong>cookies de estatística</strong> (Google Analytics) para melhorar a sua experiência de compra. ' +
+      '<p>Usamos <strong>cookies de estatística</strong> para melhorar a sua experiência de compra. ' +
       '<a href="/privacidade">Saiba mais</a></p>' +
-      '<div class="ck-b"><button type="button" class="ck-no">Recusar</button><button type="button" class="ck-ok">Aceitar</button></div>';
+      '<div class="ck-b"><button type="button" class="ck-no"></button><button type="button" class="ck-ok">Entendi</button></div>';
     b.querySelector('.ck-ok').onclick = function () { guardar('granted'); fecharAviso(); carregarAnalytics(); };
     b.querySelector('.ck-no').onclick = function () { guardar('denied'); fecharAviso(); apagarCookiesGA(); };
     document.body.appendChild(b);
