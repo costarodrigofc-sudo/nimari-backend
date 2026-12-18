@@ -50,9 +50,9 @@
       '#ckBanner .ck-b{display:flex;gap:8px;align-items:center}' +
       '#ckBanner button{padding:9px 20px;border-radius:999px;font:500 .72rem "Jost",system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;border:1px solid #fff;background:transparent;color:#fff;white-space:nowrap}' +
       '#ckBanner button.ck-ok{background:#fff;color:#2D2D2D}' +
-      '#ckBanner button.ck-no{border-color:transparent;opacity:.8;text-decoration:underline;padding:9px 12px}' +
+      '#ckBanner .ck-info{flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding-top:10px;border-top:1px solid rgba(255,255,255,.2);font-size:.78rem;opacity:.95}#ckBanner .ck-info[hidden]{display:none}#ckBanner .ck-info span{max-width:560px}#ckBanner button.ck-no{padding:7px 16px}' +
       '@keyframes ckIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}' +
-      '@media(max-width:600px){#ckBanner{justify-content:space-between;gap:10px;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));font-size:.78rem}#ckBanner p{flex:1 1 100%}#ckBanner .ck-b{width:100%;justify-content:flex-end}}' +
+      '@media(max-width:600px){#ckBanner{justify-content:space-between;gap:10px;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));font-size:.78rem}#ckBanner p{flex:1 1 100%}#ckBanner .ck-b{width:100%;justify-content:flex-end}#ckBanner .ck-info{justify-content:flex-start}}' +
       '@media(prefers-reduced-motion:reduce){#ckBanner{animation:none}}';
     document.head.appendChild(st);
   }
@@ -68,8 +68,17 @@
     b.setAttribute('aria-label', 'Aviso de cookies');
     b.innerHTML =
       '<p>Usamos <strong>cookies de estatística</strong> para melhorar a sua experiência de compra. ' +
-      '<a href="/privacidade">Saiba mais</a></p>' +
-      '<div class="ck-b"><button type="button" class="ck-no"></button><button type="button" class="ck-ok">Entendi</button></div>';
+      '<a href="#" class="ck-more" aria-expanded="false">Saiba mais</a></p>' +
+      '<div class="ck-b"><button type="button" class="ck-ok">Entendi</button></div>' +
+      '<div class="ck-info" hidden><span>Usamos o Google Analytics para saber quais páginas e produtos são mais vistos, sem identificar você. ' +
+      'Se preferir, você pode recusar. <a href="/privacidade">Política de privacidade</a></span>' +
+      '<button type="button" class="ck-no">Recusar cookies</button></div>';
+    b.querySelector('.ck-more').onclick = function (e) {
+      e.preventDefault();
+      var info = b.querySelector('.ck-info'), abrir = info.hasAttribute('hidden');
+      if (abrir) info.removeAttribute('hidden'); else info.setAttribute('hidden', '');
+      this.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    };
     b.querySelector('.ck-ok').onclick = function () { guardar('granted'); fecharAviso(); carregarAnalytics(); };
     b.querySelector('.ck-no').onclick = function () { guardar('denied'); fecharAviso(); apagarCookiesGA(); };
     document.body.appendChild(b);
