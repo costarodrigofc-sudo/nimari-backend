@@ -45,13 +45,14 @@
     var st = document.createElement('style');
     st.id = 'ckStyle';
     st.textContent =
-      '#ckBanner{position:fixed;left:16px;bottom:16px;z-index:2000;max-width:400px;background:#fff;color:#2D2D2D;border:1px solid rgba(212,184,176,.7);border-radius:14px;box-shadow:0 14px 40px rgba(45,45,45,.16);padding:16px 18px;font-family:"Jost",system-ui,sans-serif;font-size:.84rem;line-height:1.5;animation:ckIn .4s ease}' +
-      '#ckBanner p{margin:0 0 12px}#ckBanner a{color:#2D2D2D;text-decoration:underline}' +
-      '#ckBanner .ck-b{display:flex;gap:8px}' +
-      '#ckBanner button{flex:1;padding:10px 14px;border-radius:999px;font:500 .72rem "Jost",system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;border:1px solid #2D2D2D;background:#fff;color:#2D2D2D}' +
-      '#ckBanner button.ck-ok{background:#2D2D2D;color:#fff}' +
-      '@keyframes ckIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}' +
-      '@media(max-width:520px){#ckBanner{left:10px;right:10px;bottom:10px;max-width:none}}' +
+      '#ckBanner{position:fixed;left:0;right:0;bottom:0;z-index:2000;background:#2D2D2D;color:#fff;padding:12px 18px calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;font:400 .84rem/1.45 "Jost",system-ui,sans-serif;box-shadow:0 -6px 24px rgba(0,0,0,.18);animation:ckIn .4s ease both}' +
+      '#ckBanner p{margin:0;max-width:640px}#ckBanner a{color:#fff;text-decoration:underline}' +
+      '#ckBanner .ck-b{display:flex;gap:8px;align-items:center}' +
+      '#ckBanner button{padding:9px 20px;border-radius:999px;font:500 .72rem "Jost",system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;border:1px solid #fff;background:transparent;color:#fff;white-space:nowrap}' +
+      '#ckBanner button.ck-ok{background:#fff;color:#2D2D2D}' +
+      '#ckBanner button.ck-no{border-color:transparent;opacity:.8;text-decoration:underline;padding:9px 12px}' +
+      '@keyframes ckIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}' +
+      '@media(max-width:600px){#ckBanner{justify-content:space-between;gap:10px;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));font-size:.78rem}#ckBanner p{flex:1 1 100%}#ckBanner .ck-b{width:100%;justify-content:flex-end}}' +
       '@media(prefers-reduced-motion:reduce){#ckBanner{animation:none}}';
     document.head.appendChild(st);
   }
@@ -66,8 +67,8 @@
     b.setAttribute('role', 'dialog');
     b.setAttribute('aria-label', 'Aviso de cookies');
     b.innerHTML =
-      '<p>Usamos cookies de estatística (Google Analytics) para entender como o site é usado e melhorá-lo. Você escolhe se aceita. ' +
-      '<a href="/privacidade">Política de privacidade</a></p>' +
+      '<p>Usamos <strong>cookies de estatística</strong> (Google Analytics) para melhorar a sua experiência de compra. ' +
+      '<a href="/privacidade">Saiba mais</a></p>' +
       '<div class="ck-b"><button type="button" class="ck-no">Recusar</button><button type="button" class="ck-ok">Aceitar</button></div>';
     b.querySelector('.ck-ok').onclick = function () { guardar('granted'); fecharAviso(); carregarAnalytics(); };
     b.querySelector('.ck-no').onclick = function () { guardar('denied'); fecharAviso(); apagarCookiesGA(); };
