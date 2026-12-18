@@ -50,8 +50,7 @@
       '#ckBanner .ck-b{display:flex;gap:8px;align-items:center}' +
       '#ckBanner button{padding:9px 20px;border-radius:999px;font:500 .72rem "Jost",system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;border:1px solid #fff;background:transparent;color:#fff;white-space:nowrap}' +
       '#ckBanner button.ck-ok{background:#fff;color:#2D2D2D}' +
-      '#ckBanner .ck-info{flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding-top:10px;border-top:1px solid rgba(255,255,255,.2);font-size:.78rem;opacity:.95}#ckBanner .ck-info[hidden]{display:none}#ckBanner .ck-info span{max-width:560px}#ckBanner button.ck-no{padding:7px 12px}' +
-      '@keyframes ckIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}' +
+      '#ckBanner .ck-info{flex:1 1 100%;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;padding-top:10px;border-top:1px solid rgba(255,255,255,.2);font-size:.50rem;opacity:.95}#ckBanner .ck-info[hidden]{display:none}#ckBanner .ck-info span{max-width:560px}#ckBanner button.ck-no{padding:4px 8px;font-size:.65rem;text-transform:lowercase}' +      '@keyframes ckIn{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:none}}' +
       '@media(max-width:600px){#ckBanner{justify-content:space-between;gap:10px;padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));font-size:.78rem}#ckBanner p{flex:1 1 100%}#ckBanner .ck-b{width:100%;justify-content:flex-end}#ckBanner .ck-info{justify-content:flex-start}}' +
       '@media(prefers-reduced-motion:reduce){#ckBanner{animation:none}}';
     document.head.appendChild(st);
