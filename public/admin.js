@@ -352,6 +352,7 @@
             <span>#${p.id} · ${esc(p.sku)} · ${esc(CAT_LABEL[p.categoria] || p.categoria)} · ${brl(p.preco)}${p.estoque === null || p.estoque === undefined ? '' : ' · estoque: ' + p.estoque}${(p.variacoes || []).length ? ' · ' + p.variacoes.length + ' variações' : ''}</span>
           </div>
           <div class="acts" style="display:flex;gap:8px;">
+            <button type="button" class="btn sec sm" onclick="abrirInstagram(${p.id})">Instagram</button>
             <button type="button" class="btn sec sm" onclick="alternarAtivo(${p.id})">${p.ativo ? 'Desativar' : 'Ativar'}</button>
             <button type="button" class="btn sm" onclick="editarProduto(${p.id})">Editar</button>
           </div>
@@ -368,6 +369,81 @@
       await carregarProdutos();
     } catch (e) { toast(e.message, true); }
   };
+
+
+  /* ── DIVULGAÇÃO NO INSTAGRAM ── */
+  const SITE_PUBLICO = 'https://www.nimari.com.br';
+  const slugAdm = (t) => String(t || 'produto').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'produto';
+  const HASH = {
+    pele: '#skincare #cuidadoscomapele #autocuidado', cabelo: '#cuidadoscomocabelo #cabelos #hidratacao',
+    'perf-fem': '#perfumefeminino #perfumaria', 'perf-masc': '#perfumemasculino #perfumaria',
+    'infantil-cosm': '#cosmeticosinfantis', 'intima-fem': '#modaintima #lingerie', 'moda-fem': '#modafeminina #lookdodia',
+    'intima-inf': '#modaintimainfantil', sutia: '#sutia #lingerie #modaintima', calcinha: '#calcinha #lingerie #modaintima',
+  };
+  const BASE_HASH = { cosmeticos: '#cosmeticos #beleza', confeccao: '#modaintima #lingerie', kit: '#kitpresente #presente' };
+  function instaLink(p, onde) {
+    const q = new URLSearchParams({ utm_source: 'instagram', utm_medium: 'social', utm_campaign: slugAdm(p.nome), utm_content: onde });
+    return onde === 'bio' ? `${SITE_PUBLICO}/?${q}` : `${SITE_PUBLICO}/produto/${slugAdm(p.nome)}-${p.id}?${q}`;
+  }
+  function instaTexto(p, onde) {
+    const preco = brl(p.preco);
+    const antigo = Number(p.preco_antigo) > Number(p.preco) ? ` (de ${brl(p.preco_antigo)})` : '';
+    const vs = Array.isArray(p.variacoes) ? p.variacoes : [];
+    const tams = [...new Set(vs.map((v) => v.tamanho).filter(Boolean))];
+    const cores = [...new Set(vs.map((v) => v.cor).filter(Boolean))];
+    const detalhes = [tams.length ? `Tamanhos: ${tams.join(', ')}` : '', cores.length ? `Cores: ${cores.join(', ')}` : ''].filter(Boolean).join('\n');
+    const desc = String(p.descricao || '').trim();
+    const resumo = desc.length > 220 ? desc.slice(0, 217).replace(/\s+\S*$/, '') + '...' : desc;
+    if (onde === 'story') {
+      return [`${p.nome}`, `${preco}${antigo}`, detalhes.replace('\n', ' · '), 'Toque no link para ver e comprar'].filter(Boolean).join('\n');
+    }
+    if (onde === 'bio') return 'Link do site para a bio do Instagram (página inicial da loja).';
+    const tags = ['#nimari', BASE_HASH[p.categoria] || '', HASH[p.subcategoria] || ''].filter(Boolean).join(' ');
+    const chamada = onde === 'reels' ? 'Quer o seu? Peça pelo link na bio ou chame no WhatsApp.' : 'Peça pelo link na bio ou chame no WhatsApp.';
+    return [p.nome, resumo, `${preco}${antigo}`, detalhes, chamada, tags].filter(Boolean).join('\n\n');
+  }
+  async function copiarTexto(txt, ok) {
+    try { await navigator.clipboard.writeText(txt); }
+    catch (_) { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    toast(ok);
+  }
+  let igProd = null, igOnde = 'story';
+  window.abrirInstagram = function (id) {
+    igProd = produtos.find((x) => x.id === id);
+    if (!igProd) return;
+    igOnde = 'story';
+    let ov = $('igOverlay');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'igOverlay'; ov.className = 'ig-ov'; document.body.appendChild(ov); ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; }); }
+    ov.style.display = 'flex';
+    renderInstagram();
+  };
+  function renderInstagram() {
+    const p = igProd, onde = igOnde;
+    const aviso = !p.ativo ? 'Este produto está inativo: ative-o antes de divulgar, ou o link mostrará "não encontrado".'
+      : (p.badge === 'esgotado' || p.estoque === 0) ? 'Atenção: este produto está esgotado no momento.' : '';
+    const dica = { story: 'No Story: publique a foto ou vídeo, toque na figurinha "Link", cole o link abaixo e use o texto como apoio sobre a imagem.',
+      post: 'No post: o Instagram não deixa link clicável na legenda. Por isso a legenda manda a pessoa para o link da bio. Deixe o link do produto na bio por alguns dias, ou use o Story.',
+      reels: 'No Reels: igual ao post. Vídeos curtos de 10 a 15 segundos mostrando o produto funcionam bem.',
+      bio: 'Cole este link em "Editar perfil > Links". Ele leva à página inicial da loja.' }[onde];
+    $('igOverlay').innerHTML = `<div class="ig-box">
+      <div style="display:flex;justify-content:space-between;gap:8px;"><h3>Divulgar no Instagram</h3><button type="button" class="btn sec sm" onclick="document.getElementById('igOverlay').style.display='none'">Fechar</button></div>
+      <p class="hint" style="margin:4px 0 10px;"><strong>${esc(p.nome)}</strong> · ${brl(p.preco)}</p>
+      ${aviso ? `<p class="msg" style="margin:0 0 10px;">${esc(aviso)}</p>` : ''}
+      <div class="ig-tabs">${[['story', 'Story'], ['post', 'Post'], ['reels', 'Reels'], ['bio', 'Bio']].map(([k, l]) => `<button type="button" class="${k === onde ? 'on' : ''}" onclick="igTab('${k}')">${l}</button>`).join('')}</div>
+      <p class="hint" style="margin:10px 0;">${esc(dica)}</p>
+      <label for="ig-txt">${onde === 'bio' ? 'Instrução' : 'Texto (pode editar antes de copiar)'}</label>
+      <textarea id="ig-txt" style="min-height:${onde === 'bio' ? 50 : 190}px;" ${onde === 'bio' ? 'readonly' : ''}>${esc(instaTexto(p, onde))}</textarea>
+      ${onde === 'bio' ? '' : '<button type="button" class="btn" style="margin-top:8px;" onclick="igCopiarTexto()">Copiar texto</button>'}
+      <label for="ig-link" style="margin-top:12px;display:block;">${onde === 'bio' ? 'Link para a bio' : 'Link do produto (com rastreio do Google Analytics)'}</label>
+      <input id="ig-link" readonly value="${esc(instaLink(p, onde))}" onclick="this.select()">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="btn" onclick="igCopiarLink()">Copiar link</button>
+        ${p.imagem ? `<a class="btn sec" href="${esc(p.imagem)}" target="_blank" rel="noopener" style="text-decoration:none;">Abrir foto principal</a>` : ''}
+      </div></div>`;
+  }
+  window.igTab = function (k) { igOnde = k; renderInstagram(); };
+  window.igCopiarTexto = () => copiarTexto($('ig-txt').value, 'Texto copiado!');
+  window.igCopiarLink = () => copiarTexto($('ig-link').value, 'Link copiado!');
 
   /* ── FORMULÁRIO ── */
   function preencherSelects() {
@@ -1007,8 +1083,10 @@
   function renderDetalhe() {
     const v = vendaAtual;
     const aberta = v.status !== 'cancelado';
-    const itens = (v.itens || []).map((i) => `
-      <div class="hist"><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''} · ${brl(i.preco)}</span><strong>${brl(i.subtotal)}</strong></div>`).join('');
+    const itens = (v.itens || []).map((i, idx) => `
+      <div class="hist"><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''} · ${brl(i.preco)}</span><span><strong>${brl(i.subtotal)}</strong>${aberta ? ` <button type="button" class="btn sec sm" onclick="abrirTroca(${idx})">Trocar</button>` : ''}</span></div>`).join('')
+      + '<div id="trocaBox"></div>'
+      + ((v.trocas || []).length ? `<p class="hint" style="margin-top:10px;"><strong>Trocas feitas:</strong><br>${v.trocas.map((t) => `${esc(new Date(t.em).toLocaleDateString('pt-BR'))}: ${esc(t.de.qty)}x ${esc(t.de.nome)}${t.de.variacao ? ' (' + esc(t.de.variacao) + ')' : ''} &rarr; ${esc(t.para.qty)}x ${esc(t.para.nome)}${t.para.variacao ? ' (' + esc(t.para.variacao) + ')' : ''} (${t.diferenca > 0 ? '+' : ''}${brl(t.diferenca)})`).join('<br>')}</p>` : '');
     const pags = (v.pagamentos || []).map((p) => `
       <div class="hist ${p.estornado ? 'estornado' : ''}">
         <span>${esc(fmtDia(p.data))} · ${esc(p.meio)}${p.observacao ? ' · ' + esc(p.observacao) : ''}${p.estornado ? ' (estornado)' : ''}</span>
@@ -1038,6 +1116,7 @@
           <div class="t"><span>Total</span><span>${brl(v.total)}</span></div>
           <div><span>Pago</span><span>${brl(v.pago)}</span></div>
           <div class="s"><span>Saldo restante</span><span>${brl(v.saldo)}</span></div>
+          ${v.pago > v.total && aberta ? `<div class="s"><span>Pago a mais (devolver ao cliente)</span><span>${brl(Math.round((v.pago - v.total) * 100) / 100)}</span></div>` : ''}
           ${v.vencimento ? `<div><span>Vencimento do saldo</span><span>${esc(fmtDia(v.vencimento))}</span></div>` : ''}
         </div>
         <div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;">
@@ -1076,6 +1155,95 @@
         <div id="vd-msg" class="msg"></div>
       </div>`;
   }
+
+
+  /* ── TROCAR ITEM ── */
+  let trocaIdx = -1;
+  function trocaVar() {
+    const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
+    return p && Array.isArray(p.variacoes) ? p.variacoes : [];
+  }
+  function trocaPreview() {
+    const v = vendaAtual, it = v.itens[trocaIdx];
+    const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
+    const el = $('tr-prev');
+    if (!p) { el.textContent = ''; return; }
+    const preco = parseMoney($('tr-preco').value);
+    const entra = preco * (parseInt($('tr-qe').value, 10) || 0);
+    const sai = Number(it.preco) * (parseInt($('tr-qs').value, 10) || 0);
+    const d = Math.round((entra - sai) * 100) / 100;
+    el.textContent = d > 0 ? `O novo item custa ${brl(d)} a mais.` : d < 0 ? `O novo item custa ${brl(-d)} a menos.` : 'Mesmo valor: sem diferença.';
+  }
+  function trocaProdChange(manterPreco) {
+    const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
+    const vs = trocaVar();
+    $('tr-varwrap').style.display = vs.length ? '' : 'none';
+    $('tr-var').innerHTML = vs.map((x, i) => `<option value="${i}">${esc([x.tamanho, x.cor].filter(Boolean).join(' · ') || 'Única')}${x.estoque === '' || x.estoque === null || x.estoque === undefined ? '' : ' (estoque ' + x.estoque + ')'}</option>`).join('');
+    if (p && !manterPreco) $('tr-preco').value = String(p.preco).replace('.', ',');
+    trocaPreview();
+  }
+  window.abrirTroca = async function (idx) {
+    if (!produtos.length) { try { produtos = await api('/produtos?all=1'); } catch (_) {} }
+    trocaIdx = idx;
+    const it = vendaAtual.itens[idx];
+    const box = $('trocaBox');
+    box.innerHTML = `<div class="tr-box">
+      <strong>Trocar: ${esc(it.qty)}x ${esc(it.nome)}${it.variacao ? ' (' + esc(it.variacao) + ')' : ''}</strong>
+      <div class="grid" style="margin-top:10px;">
+        <div><label for="tr-qs">Quantidade que sai</label><input id="tr-qs" type="number" min="1" max="${esc(it.qty)}" value="${esc(it.qty)}"></div>
+        <div><label for="tr-busca">Buscar o item que entra</label><input id="tr-busca" placeholder="Digite parte do nome"></div>
+        <div class="full"><label for="tr-prod">Item que entra</label><select id="tr-prod"></select></div>
+        <div id="tr-varwrap"><label for="tr-var">Tamanho / cor</label><select id="tr-var"></select></div>
+        <div><label for="tr-qe">Quantidade que entra</label><input id="tr-qe" type="number" min="1" max="99" value="${esc(it.qty)}"></div>
+        <div><label for="tr-preco">Preço unitário (R$)</label><input id="tr-preco" inputmode="decimal"></div>
+      </div>
+      <p id="tr-prev" class="hint" style="margin:8px 0;"></p>
+      <button type="button" class="btn" onclick="confirmarTroca()">Confirmar troca</button>
+      <button type="button" class="btn sec" onclick="document.getElementById('trocaBox').innerHTML=''">Cancelar</button>
+      <div id="tr-msg" class="msg"></div></div>`;
+    const preencher = () => {
+      const q = semAcentoAdm($('tr-busca').value);
+      const atual = $('tr-prod').value;
+      const lista = produtos.filter((p) => p.ativo !== false && (!q || semAcentoAdm(p.nome).includes(q)));
+      $('tr-prod').innerHTML = lista.map((p) => `<option value="${p.id}">${esc(p.nome)} — ${brl(p.preco)}</option>`).join('') || '<option value="">Nenhum produto encontrado</option>';
+      if (lista.some((p) => String(p.id) === atual)) $('tr-prod').value = atual;
+      trocaProdChange(false);
+    };
+    $('tr-busca').addEventListener('input', preencher);
+    $('tr-prod').addEventListener('change', () => trocaProdChange(false));
+    ['tr-qs', 'tr-qe', 'tr-preco'].forEach((i) => $(i).addEventListener('input', trocaPreview));
+    preencher();
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  const semAcentoAdm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  window.confirmarTroca = async function () {
+    const msg = $('tr-msg');
+    msg.className = 'msg';
+    const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
+    if (!p) { msg.textContent = 'Escolha o item que entra.'; return; }
+    const vs = trocaVar();
+    const v = vs.length ? vs[Number($('tr-var').value)] : null;
+    if (vs.length && !v) { msg.textContent = 'Escolha o tamanho/cor.'; return; }
+    const preco = parseMoney($('tr-preco').value);
+    const body = {
+      indice: trocaIdx,
+      qty_sai: Number($('tr-qs').value),
+      novo: { id: p.id, qty: Number($('tr-qe').value), tamanho: v ? v.tamanho || '' : '', cor: v ? v.cor || '' : '', preco: Number.isFinite(preco) && preco >= 0 ? preco : undefined },
+    };
+    try {
+      const r = await api(`/vendas/${vendaAtual.id}/trocar-item`, { method: 'POST', body: JSON.stringify(body) });
+      vendaAtual = r;
+      renderDetalhe();
+      carregarProdutos();
+      carregarVendas(true);
+      const t = r.troca || {};
+      let aviso = 'Troca feita.';
+      if (t.a_devolver > 0) aviso += ` O cliente pagou ${brl(t.a_devolver)} a mais: devolva esse valor: estorne o pagamento e registre de novo só o valor certo.`;
+      else if (r.saldo > 0) aviso += ` Saldo a receber: ${brl(r.saldo)}.`;
+      else aviso += ' Venda sem saldo pendente.';
+      toast(aviso);
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  };
 
   window.registrarPagamento = async function (id) {
     const msg = $('pg-msg');

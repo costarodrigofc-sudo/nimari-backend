@@ -189,7 +189,8 @@ ALTER TABLE pedidos_loja
   ADD COLUMN IF NOT EXISTS taxa_entrega NUMERIC(10,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS vencimento DATE,
   ADD COLUMN IF NOT EXISTS observacoes TEXT NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS cobrado_em TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS cobrado_em TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS trocas JSONB NOT NULL DEFAULT '[]'::jsonb;
 UPDATE pedidos_loja SET data_venda = (created_at AT TIME ZONE 'America/Fortaleza')::date WHERE data_venda IS NULL;
 UPDATE pedidos_loja SET subtotal = total WHERE subtotal IS NULL;
 ALTER TABLE pedidos_loja ALTER COLUMN data_venda SET DEFAULT ((NOW() AT TIME ZONE 'America/Fortaleza')::date);
@@ -245,7 +246,7 @@ const SUBCAT_PADRAO = [
   ['cosmeticos', 'pele', 'Cuidados com a Pele'], ['cosmeticos', 'cabelo', 'Cuidados com o Cabelo'],
   ['cosmeticos', 'perf-fem', 'Perfumaria Feminina'], ['cosmeticos', 'perf-masc', 'Perfumaria Masculina'],
   ['cosmeticos', 'infantil-cosm', 'Infantil'], ['cosmeticos', 'outros-cosm', 'Outros'],
-  ['confeccao', 'moda-fem', 'Moda Feminina'], ['confeccao', 'intima-fem', 'Moda Íntima Feminina'],
+  ['confeccao', 'intima-fem', 'Moda Íntima Feminina'], ['confeccao', 'moda-fem', 'Moda Feminina'],
   ['confeccao', 'intima-inf', 'Moda Íntima Infantil'], ['confeccao', 'sutia', 'Sutiã'],
   ['confeccao', 'calcinha', 'Calcinha'], ['confeccao', 'outros-conf', 'Outros'],
   ['kit', 'kit-presente', 'Kit Presente'],
@@ -1018,6 +1019,7 @@ function serializeVenda(r, pagamentos) {
     taxa_entrega: Number(r.taxa_entrega || 0),
     vencimento: venc,
     cobrado_em: r.cobrado_em || null,
+    trocas: Array.isArray(r.trocas) ? r.trocas : [],
     observacoes: r.observacoes || '',
     pago,
     saldo,
@@ -1730,6 +1732,101 @@ app.post(
       }
       await client.query('COMMIT');
       res.status(201).json(await carregarVenda(pool, vid));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+
+// Devolve ao estoque uma quantidade de um item da venda (por variação, quando houver)
+async function devolverItemEstoque(client, item, qty) {
+  const pid = Number(item.produto_id);
+  if (!Number.isInteger(pid) || pid <= 0 || qty <= 0) return;
+  const { rows } = await client.query('SELECT id, estoque, variacoes FROM produtos WHERE id = $1 FOR UPDATE', [pid]);
+  if (!rows.length) return; // produto apagado: nada a devolver
+  const p = lerProdutoLock(rows[0]);
+  if (item.tamanho || item.cor) {
+    const v = findVar(p.variacoes, item.tamanho, item.cor);
+    if (!v || v.estoque === null || v.estoque === undefined) return;
+    v.estoque = Number(v.estoque) + qty;
+  } else if (p.estoque !== null && !p.variacoes.length) {
+    p.estoque += qty;
+  } else return;
+  const novo = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
+  await client.query('UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3', [novo, JSON.stringify(p.variacoes), pid]);
+}
+
+// Troca de item: o item sai (estoque volta) e outro entra (estoque baixa); o pedido é o mesmo.
+app.post(
+  '/api/vendas/:id/trocar-item',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const b = req.body || {};
+    const indice = Number(b.indice);
+    const novo = b.novo && typeof b.novo === 'object' ? b.novo : null;
+    if (!Number.isInteger(indice) || indice < 0) throw new ValidationError('Escolha o item que sai.');
+    if (!novo) throw new ValidationError('Escolha o item que entra.');
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
+      if (!cur.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Venda não encontrada.' }); }
+      const ped = cur.rows[0];
+      if (ped.status === 'cancelado') throw new ValidationError('Venda cancelada não pode ser alterada.');
+      const itens = (Array.isArray(ped.itens) ? ped.itens : []).map((i) => ({ ...i }));
+      const velho = itens[indice];
+      if (!velho) throw new ValidationError('Item não encontrado na venda.');
+      const qtdSai = b.qty_sai === undefined || b.qty_sai === '' ? Number(velho.qty) : Number(b.qty_sai);
+      if (!Number.isInteger(qtdSai) || qtdSai < 1 || qtdSai > Number(velho.qty)) throw new ValidationError('Quantidade que sai inválida.');
+      const qtdEntra = novo.qty === undefined || novo.qty === '' ? qtdSai : Number(novo.qty);
+      if (!Number.isInteger(qtdEntra) || qtdEntra < 1 || qtdEntra > 99) throw new ValidationError('Quantidade que entra inválida.');
+
+      // 1) o item que sai volta ao estoque; 2) o que entra é reservado (preço da tabela, salvo preço livre do admin)
+      await devolverItemEstoque(client, velho, qtdSai);
+      const r = await reservarItens(client, [{ id: novo.id, qty: qtdEntra, tamanho: novo.tamanho, cor: novo.cor, preco: novo.preco }], { admin: true });
+      if (r.problemas.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Não foi possível trocar.', detail: `${detalheProblemas(r.problemas)}.`, problemas: r.problemas });
+      }
+      const entra = r.itens[0];
+
+      // monta a lista final: reduz/remove a linha antiga e junta a nova (somando se já existir igual)
+      const precoVelho = Number(velho.preco);
+      const valorSai = arred(precoVelho * qtdSai);
+      if (qtdSai === Number(velho.qty)) itens.splice(indice, 1);
+      else { velho.qty = Number(velho.qty) - qtdSai; velho.subtotal = arred(precoVelho * velho.qty); }
+      const igual = itens.find((i) => Number(i.produto_id) === entra.produto_id && (i.tamanho || '') === (entra.tamanho || '') && (i.cor || '') === (entra.cor || '') && Number(i.preco) === entra.preco);
+      if (igual) { igual.qty = Number(igual.qty) + entra.qty; igual.subtotal = arred(Number(igual.preco) * igual.qty); }
+      else itens.splice(Math.min(indice, itens.length), 0, entra);
+
+      const subtotal = arred(itens.reduce((a, i) => a + Number(i.subtotal), 0));
+      const desconto = Number(ped.desconto || 0);
+      const taxa = Number(ped.taxa_entrega || 0);
+      if (desconto > subtotal) throw new ValidationError('O desconto da venda ficaria maior que o subtotal. Ajuste o item que entra.');
+      const total = arred(subtotal - desconto + taxa);
+      const diferenca = arred(entra.subtotal - valorSai);
+      const reg = {
+        em: new Date().toISOString(),
+        de: { nome: velho.nome, variacao: velho.variacao || '', qty: qtdSai, preco: precoVelho },
+        para: { nome: entra.nome, variacao: entra.variacao || '', qty: entra.qty, preco: entra.preco },
+        diferenca,
+      };
+      const trocas = [...(Array.isArray(ped.trocas) ? ped.trocas : []), reg];
+      await client.query(
+        'UPDATE pedidos_loja SET itens = $1::jsonb, subtotal = $2, total = $3, trocas = $4::jsonb, updated_at = NOW() WHERE id = $5',
+        [JSON.stringify(itens), subtotal, total, JSON.stringify(trocas), id]
+      );
+      await client.query('COMMIT');
+      const venda = await carregarVenda(pool, id);
+      const pago = Number(venda.pago);
+      res.json({ ...venda, troca: { diferenca, a_devolver: pago > total ? arred(pago - total) : 0 } });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
