@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -210,7 +210,7 @@
         if (!window.XLSX) throw new Error('Biblioteca de planilha não carregou.');
         const wb = XLSX.utils.book_new();
         const add = (nome, linhas) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(linhas.length ? linhas : [{}]), nome);
-        add('Produtos', d.produtos.map((p) => ({ codigo: p.sku, nome: p.nome, categoria: p.categoria, subcategoria: p.subcategoria, marca: p.marca, preco: Number(p.preco), custo: p.custo ?? '', estoque: p.estoque ?? '', ativo: p.ativo ? 'Sim' : 'Não', variacoes: JSON.stringify(p.variacoes || []) })));
+        add('Produtos', d.produtos.map((p) => ({ codigo: p.sku, gtin: p.gtin || '', nome: p.nome, categoria: p.categoria, subcategoria: p.subcategoria, marca: p.marca, preco: Number(p.preco), custo: p.custo ?? '', estoque: p.estoque ?? '', ativo: p.ativo ? 'Sim' : 'Não', variacoes: JSON.stringify(p.variacoes || []) })));
         add('Clientes', d.clientes_loja.map((c) => ({ nome: c.nome, whatsapp: c.whatsapp, endereco: c.endereco })));
         add('Vendas', d.pedidos_loja.map((v) => ({ numero: String(v.id).padStart(4, '0'), data: String(v.data_venda || '').slice(0, 10), cliente: v.cliente_nome, whatsapp: v.cliente_whatsapp, origem: v.origem, status: v.status, subtotal: Number(v.subtotal), desconto: Number(v.desconto || 0), entrega: Number(v.taxa_entrega || 0), total: Number(v.total), vencimento: String(v.vencimento || '').slice(0, 10), observacoes: v.observacoes || '' })));
         add('Itens das vendas', d.pedidos_loja.flatMap((v) => (v.itens || []).map((i) => ({ venda: String(v.id).padStart(4, '0'), produto: i.nome, variacao: i.variacao || '', qtd: i.qty, preco: i.preco, subtotal: i.subtotal, custo: i.custo ?? '' }))));
@@ -336,7 +336,7 @@
       if (st === 'ativos' && !p.ativo) return false;
       if (st === 'inativos' && p.ativo) return false;
       if (!q) return true;
-      return [p.nome, p.sku, p.categoria, p.marca].some((v) => String(v || '').toLowerCase().includes(q));
+      return [p.nome, p.sku, p.gtin, p.categoria, p.marca].some((v) => String(v || '').toLowerCase().includes(q));
     });
     $('contagem').textContent = `${lista.length} de ${produtos.length} produto(s)`;
     if (!lista.length) { $('lista').innerHTML = '<p class="hint" style="padding:14px 6px;">Nenhum produto encontrado.</p>'; return; }
@@ -462,7 +462,7 @@
   function limparForm() {
     editId = null;
     imagens = [];
-    ['f-nome', 'f-preco', 'f-antigo', 'f-custo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp', 'f-ia-dicas'].forEach((id) => ($(id).value = ''));
+    ['f-nome', 'f-gtin', 'f-preco', 'f-antigo', 'f-custo', 'f-marca', 'f-estoque', 'f-desc', 'f-wpp', 'f-mp', 'f-ia-dicas'].forEach((id) => ($(id).value = ''));
     if (window.descartarDescricaoIA) window.descartarDescricaoIA();
     $('f-cat').value = 'cosmeticos';
     syncSubs('');
@@ -491,6 +491,7 @@
     limparForm();
     editId = p.id;
     $('f-nome').value = p.nome || '';
+    $('f-gtin').value = p.gtin || '';
     $('f-preco').value = numToInput(p.preco);
     $('f-antigo').value = numToInput(p.preco_antigo);
     $('f-custo').value = numToInput(p.custo);
@@ -616,6 +617,7 @@
 
     const payload = {
       nome,
+      gtin: $('f-gtin').value.replace(/\D+/g, ''),
       preco: $('f-preco').value.trim(),
       preco_antigo: $('f-antigo').value.trim(),
       custo: $('f-custo').value.trim(),
@@ -687,6 +689,7 @@
           const imgs = Array.isArray(p.imagens) && p.imagens.length ? p.imagens : p.imagem ? [p.imagem] : [];
           return {
             codigo: p.sku,
+            gtin: p.gtin || '',
             nome: p.nome,
             preco: Number(p.preco),
             preco_antigo: p.preco_antigo ?? '',
@@ -732,6 +735,7 @@
             const imgs = String(r.imagem || '').split(';').map((x) => x.trim()).filter(Boolean);
             return {
               sku: String(r.codigo || r.sku || '').trim(),
+              gtin: String(r.gtin || r.ean || r.codigo_barras || '').replace(/\D+/g, ''),
               nome: String(r.nome || r.name || '').trim(),
               preco: r.preco !== '' ? r.preco : r.price ?? 0,
               preco_antigo: r.preco_antigo ?? r.priceOld ?? '',
@@ -1674,5 +1678,119 @@
     carregarSubs().then(() => { preencherSelects(); });
     atualizarTela();
     setInterval(() => { if (getToken()) carregarVendas(true); }, 60000);
+  });
+
+  // ---------- Código de barras (câmera + leitor USB) ----------
+  function gtinOk(c) {
+    if (![8, 12, 13, 14].includes(c.length)) return false;
+    const d = c.split('').map(Number); const chk = d.pop(); let t = 0;
+    d.reverse().forEach((n, i) => { t += n * (i % 2 === 0 ? 3 : 1); });
+    return (10 - (t % 10)) % 10 === chk;
+  }
+  let scStream = null, scTimer = null, scZx = null, scAtivo = false;
+
+  function scInfo(html, erro) {
+    const el = $('f-gtin-info');
+    el.innerHTML = html;
+    el.style.color = erro ? '#ff8a8a' : '';
+  }
+
+  async function tratarGtin(codigo) {
+    const g = String(codigo || '').replace(/\D+/g, '');
+    $('f-gtin').value = g;
+    if (!g) { scInfo('Câmera do celular ou leitor USB (o leitor digita o número e dá Enter).'); return; }
+    if (!gtinOk(g)) { scInfo('Código inválido (dígito verificador não confere). Leia de novo ou confira os números.', true); return; }
+    try {
+      const r = await api(`/produtos-gtin/${g}`);
+      if (r.produto && r.produto.id !== editId) {
+        scInfo(`Este código já está no produto <b>#${r.produto.id} · ${esc(r.produto.nome)}</b>. <a href="#" id="scAbrir">Abrir esse produto</a> para ajustar o estoque.`, true);
+        $('scAbrir').onclick = (e) => { e.preventDefault(); window.editarProduto(r.produto.id); };
+        return;
+      }
+      scInfo('Código lido e válido.');
+      if (!$('f-nome').value.trim() && !editId) {
+        const s2 = await api(`/gtin-sugestao/${g}`).catch(() => null);
+        if (s2 && s2.achou) {
+          scInfo(`Código lido. Encontrei em base aberta: <b>${esc(s2.nome)}</b>${s2.marca ? ' · ' + esc(s2.marca) : ''}. <a href="#" id="scUsar">Usar nome${s2.marca ? ' e marca' : ''}</a>`);
+          $('scUsar').onclick = (e) => { e.preventDefault(); $('f-nome').value = s2.nome; if (s2.marca && !$('f-marca').value) $('f-marca').value = s2.marca; scInfo('Nome preenchido. Revise antes de salvar.'); };
+        } else {
+          scInfo('Código lido e válido. Não achei o produto em bases abertas; digite o nome.');
+          $('f-nome').focus();
+        }
+      }
+    } catch (e) {
+      scInfo(`Código lido, mas não consegui conferir duplicidade: ${esc(e.message)}`, true);
+    }
+  }
+
+  function pararScanner() {
+    scAtivo = false;
+    if (scTimer) { clearInterval(scTimer); scTimer = null; }
+    if (scZx) { try { scZx.reset(); } catch (_e) {} scZx = null; }
+    if (scStream) { scStream.getTracks().forEach((t) => t.stop()); scStream = null; }
+    const ov = $('scOverlay'); if (ov) ov.style.display = 'none';
+  }
+  window.fecharScanner = pararScanner;
+
+  window.abrirScanner = async function () {
+    let ov = $('scOverlay');
+    if (!ov) {
+      ov = document.createElement('div'); ov.id = 'scOverlay'; ov.className = 'sc-ov';
+      ov.innerHTML = '<div class="sc-box"><div class="sc-frame"><video id="scVideo" playsinline muted></video></div><div class="hint" id="scMsg" style="margin:10px 0;">Aponte para o código de barras da embalagem, bem iluminado e a uns 15 cm.</div><div style="display:flex;gap:8px;"><button type="button" class="btn" style="flex:1;" onclick="fecharScanner()">Cancelar</button></div></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', (e) => { if (e.target === ov) pararScanner(); });
+    }
+    ov.style.display = 'flex';
+    const msg = $('scMsg'), video = $('scVideo');
+    msg.textContent = 'Abrindo a câmera…';
+    scAtivo = true;
+    let ultimo = '', repetido = 0;
+    const achou = (txt) => {
+      const c = String(txt || '').replace(/\D+/g, '');
+      if (!scAtivo || !gtinOk(c)) return;
+      // exige duas leituras iguais seguidas para evitar leitura errada
+      if (c === ultimo) repetido += 1; else { ultimo = c; repetido = 1; }
+      if (repetido >= 2) { pararScanner(); if (navigator.vibrate) navigator.vibrate(80); tratarGtin(c); }
+    };
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador não permite usar a câmera aqui.');
+      if ('BarcodeDetector' in window) {
+        scStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        video.srcObject = scStream; await video.play();
+        const det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+        msg.textContent = 'Aponte para o código de barras da embalagem.';
+        scTimer = setInterval(async () => {
+          try { const r = await det.detect(video); if (r && r[0]) achou(r[0].rawValue); } catch (_e) {}
+        }, 250);
+      } else {
+        msg.textContent = 'Carregando leitor…';
+        if (!window.ZXing) {
+          await new Promise((ok, no) => {
+            const sc = document.createElement('script');
+            sc.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+            sc.onload = ok; sc.onerror = () => no(new Error('Não consegui carregar o leitor. Digite o número do código.'));
+            document.head.appendChild(sc);
+          });
+        }
+        const hints = new Map();
+        hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [window.ZXing.BarcodeFormat.EAN_13, window.ZXing.BarcodeFormat.EAN_8, window.ZXing.BarcodeFormat.UPC_A, window.ZXing.BarcodeFormat.UPC_E]);
+        hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
+        scZx = new window.ZXing.BrowserMultiFormatReader(hints, 300);
+        msg.textContent = 'Aponte para o código de barras da embalagem.';
+        await scZx.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, video, (res) => { if (res) achou(res.getText()); });
+      }
+    } catch (e) {
+      pararScanner();
+      const nome = e && e.name;
+      toast(nome === 'NotAllowedError' ? 'Permita o acesso à câmera no navegador e tente de novo.' : (e.message || 'Não foi possível abrir a câmera.'), true);
+      $('f-gtin').focus();
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const g = $('f-gtin');
+    if (!g) return;
+    g.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tratarGtin(g.value); } });
+    g.addEventListener('change', () => { if (g.value.trim()) tratarGtin(g.value); });
   });
 })();

@@ -204,6 +204,11 @@
 .sc-row input{flex:1;min-width:160px}.sc-row .qt{font-size:.78rem;opacity:.7;min-width:70px;text-align:right}
 .sc-del{width:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px;background:rgba(255,255,255,.05);border-radius:8px}
 .tr-box{display:block;margin-top:12px;padding:14px;background:rgba(255,255,255,.05);border-radius:10px}.tr-box .grid{margin-top:10px}
+.sc-ov{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:400;display:none;align-items:center;justify-content:center;padding:12px}
+.sc-box{background:#1b1719;border:1px solid #3a3236;border-radius:14px;padding:14px;width:100%;max-width:480px}
+.sc-box video{width:100%;max-height:60vh;border-radius:10px;background:#000;object-fit:cover}
+.sc-frame{position:relative}
+.sc-frame:after{content:"";position:absolute;left:10%;right:10%;top:38%;bottom:38%;border:2px solid #e8b4a0;border-radius:8px;pointer-events:none;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
 .ig-ov{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:300;display:none;align-items:center;justify-content:center;padding:16px}
 .ig-box{background:#1b1719;border:1px solid #3a3236;border-radius:14px;padding:18px;width:100%;max-width:560px;max-height:92vh;overflow:auto}
 .ig-tabs{display:flex;gap:6px}.ig-tabs button{flex:1;padding:9px;border-radius:8px;border:1px solid #3a3236;background:transparent;color:inherit;cursor:pointer;font:inherit}
@@ -292,6 +297,9 @@
           </select></div>
         <div><label for="f-sub">Subcategoria</label><select id="f-sub"></select></div>
         <div><label for="f-badge">Selo</label><select id="f-badge"></select></div>
+        <div class="full"><label for="f-gtin">Código de barras (EAN/GTIN) — opcional</label>
+          <div style="display:flex;gap:8px;"><input id="f-gtin" inputmode="numeric" maxlength="14" placeholder="Leia pela câmera ou digite" autocomplete="off" style="flex:1;"><button type="button" class="btn" id="btnScan" onclick="abrirScanner()">Ler código</button></div>
+          <div class="hint" id="f-gtin-info">Câmera do celular ou leitor USB (o leitor digita o número e dá Enter). Necessário depois para Mercado Livre e Shopee.</div></div>
         <div><label for="f-marca">Marca (opcional)</label><input id="f-marca" maxlength="100"></div>
         <div><label for="f-estoque">Estoque (opcional)</label><input id="f-estoque" inputmode="numeric" placeholder="Em branco = não controlar"><div class="hint">0 marca como esgotado automaticamente.</div></div>
         <div class="full"><label for="f-desc">Descrição</label><textarea id="f-desc" maxlength="2000"></textarea>
@@ -547,6 +555,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=16"></script>
+<script src="admin.js?v=17"></script>
 </body>
 </html>

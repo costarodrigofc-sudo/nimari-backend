@@ -102,6 +102,7 @@ END $$;
 
 ALTER TABLE produtos
   ADD COLUMN IF NOT EXISTS sku TEXT,
+  ADD COLUMN IF NOT EXISTS gtin TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS nome TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS descricao TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS categoria TEXT NOT NULL DEFAULT 'cosmeticos',
@@ -150,6 +151,7 @@ UPDATE produtos p SET sku = p.sku || '-' || p.id
 UPDATE produtos SET ativo = TRUE WHERE ativo IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS produtos_sku_uq ON produtos (sku);
+CREATE UNIQUE INDEX IF NOT EXISTS produtos_gtin_uq ON produtos (gtin) WHERE gtin <> '';
 
 CREATE TABLE IF NOT EXISTS pedidos_loja (
   id SERIAL PRIMARY KEY,
@@ -429,11 +431,21 @@ const deterministicSku = (nome, categoria) =>
   'NIM-' +
   crypto.createHash('sha1').update(`${categoria}|${nome.toLowerCase()}`).digest('hex').slice(0, 10).toUpperCase();
 
+// Dígito verificador GS1 (EAN-8, UPC-A, EAN-13, GTIN-14)
+function gtinValido(c) {
+  const d = String(c).split('').map(Number);
+  const chk = d.pop();
+  let soma = 0;
+  d.reverse().forEach((n, i) => { soma += n * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (soma % 10)) % 10 === chk;
+}
+
 // Lê só os campos que realmente vieram no corpo (aceita nomes novos e antigos)
 function readFields(body) {
   const b = body && typeof body === 'object' ? body : {};
   const map = [
     ['sku', ['sku']],
+    ['gtin', ['gtin', 'ean', 'codigo_barras']],
     ['nome', ['nome', 'name']],
     ['descricao', ['descricao']],
     ['categoria', ['categoria']],
@@ -563,12 +575,21 @@ function validateProduct(f, opts = {}) {
   const variacoes = cleanVariacoes(f.variacoes);
   if (variacoes.length) estoque = totalVariacoes(variacoes);
 
+  const gtin = String(f.gtin ?? '').replace(/\D+/g, '');
+  if (gtin && ![8, 12, 13, 14].includes(gtin.length)) {
+    throw new ValidationError('Código de barras inválido: deve ter 8, 12, 13 ou 14 dígitos (EAN/UPC).');
+  }
+  if (gtin && !gtinValido(gtin)) {
+    throw new ValidationError('Código de barras com dígito verificador inválido. Confira a leitura ou digite de novo.');
+  }
+
   const sku =
     text(f.sku, 64).toUpperCase() ||
     (typeof opts.skuFallback === 'function' ? opts.skuFallback(nome, categoria) : randomSku());
 
   return {
     sku,
+    gtin,
     nome,
     descricao: text(f.descricao, 2000),
     categoria,
@@ -591,6 +612,7 @@ function validateProduct(f, opts = {}) {
 function rowToFields(row) {
   return {
     sku: row.sku,
+    gtin: row.gtin || '',
     nome: row.nome,
     descricao: row.descricao || '',
     categoria: row.categoria,
@@ -648,17 +670,61 @@ function serialize(row, admin = false) {
 
 const INSERT_SQL = `
   INSERT INTO produtos
-    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque, variacoes, custo)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::jsonb,$17)`;
+    (sku, nome, descricao, categoria, subcategoria, marca, preco, preco_antigo, badge, imagem, imagens, ativo, wpp, mp_link, estoque, variacoes, custo, gtin)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::jsonb,$17,$18)`;
 
 const insertValues = (p) => [
   p.sku, p.nome, p.descricao, p.categoria, p.subcategoria, p.marca, p.preco, p.preco_antigo,
-  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque, JSON.stringify(p.variacoes), p.custo,
+  p.badge, p.imagem, JSON.stringify(p.imagens), p.ativo, p.wpp, p.mp_link, p.estoque, JSON.stringify(p.variacoes), p.custo, p.gtin,
 ];
 
 // ==========================================
 // ROTAS DE PRODUTOS
 // ==========================================
+async function checarGtinLivre(gtin, idAtual) {
+  if (!gtin) return;
+  const r = await pool.query('SELECT id, nome FROM produtos WHERE gtin = $1 AND id <> $2 LIMIT 1', [gtin, idAtual]);
+  if (r.rowCount) throw new ValidationError(`Este código de barras já está no produto #${r.rows[0].id} (${r.rows[0].nome}).`);
+}
+
+// Procura produto pelo código de barras (admin): evita cadastro duplicado
+app.get(
+  '/api/produtos-gtin/:codigo',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const g = String(req.params.codigo || '').replace(/\D+/g, '');
+    if (!g) return res.status(400).json({ error: 'Código inválido.' });
+    const r = await pool.query('SELECT * FROM produtos WHERE gtin = $1 LIMIT 1', [g]);
+    res.json({ gtin: g, valido: [8, 12, 13, 14].includes(g.length) && gtinValido(g), produto: r.rowCount ? serialize(r.rows[0], true) : null });
+  })
+);
+
+// Sugestão de nome/marca a partir de bases abertas (Open Beauty Facts / Open Food Facts). Opcional.
+app.get(
+  '/api/gtin-sugestao/:codigo',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const g = String(req.params.codigo || '').replace(/\D+/g, '');
+    if (!g) return res.status(400).json({ error: 'Código inválido.' });
+    for (const base of ['openbeautyfacts', 'openfoodfacts']) {
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 4000);
+        const r = await fetch(`https://world.${base}.org/api/v2/product/${g}.json?fields=product_name,brands,quantity,image_front_url`, {
+          signal: ctl.signal, headers: { 'User-Agent': 'NIMARI-admin/1.0' },
+        });
+        clearTimeout(t);
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (j && j.status === 1 && j.product && j.product.product_name) {
+          return res.json({ achou: true, fonte: base, nome: j.product.product_name, marca: String(j.product.brands || '').split(',')[0].trim(), quantidade: j.product.quantity || '' });
+        }
+      } catch (_e) { /* tenta a próxima base */ }
+    }
+    res.json({ achou: false });
+  })
+);
+
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 app.get(
@@ -682,6 +748,7 @@ app.post(
   requireAdmin,
   wrap(async (req, res) => {
     const p = validateProduct(readFields(req.body));
+    await checarGtinLivre(p.gtin, 0);
     const { rows } = await pool.query(`${INSERT_SQL} RETURNING *`, insertValues(p));
     res.status(201).json(serialize(rows[0], true));
   })
@@ -859,6 +926,7 @@ app.post(
              preco = EXCLUDED.preco,
              preco_antigo = COALESCE(EXCLUDED.preco_antigo, produtos.preco_antigo),
              custo = COALESCE(EXCLUDED.custo, produtos.custo),
+             gtin = CASE WHEN EXCLUDED.gtin <> '' THEN EXCLUDED.gtin ELSE produtos.gtin END,
              badge = CASE WHEN EXCLUDED.badge <> 'none' THEN EXCLUDED.badge ELSE produtos.badge END,
              imagem = CASE WHEN EXCLUDED.imagem <> '' THEN EXCLUDED.imagem ELSE produtos.imagem END,
              imagens = CASE WHEN jsonb_array_length(EXCLUDED.imagens) > 0 THEN EXCLUDED.imagens ELSE produtos.imagens END,
@@ -867,7 +935,7 @@ app.post(
                WHEN jsonb_array_length(EXCLUDED.variacoes) > 0 THEN EXCLUDED.estoque
                WHEN jsonb_array_length(produtos.variacoes) > 0 THEN produtos.estoque
                ELSE COALESCE(EXCLUDED.estoque, produtos.estoque) END,
-             ativo = CASE WHEN $18::boolean THEN EXCLUDED.ativo ELSE produtos.ativo END,
+             ativo = CASE WHEN $19::boolean THEN EXCLUDED.ativo ELSE produtos.ativo END,
              updated_at = NOW()
            RETURNING *, (xmax = 0) AS inserted`,
           [...insertValues(p), p.ativoInformado]
@@ -906,12 +974,13 @@ const updateProduct = wrap(async (req, res) => {
   if (cur.rowCount === 0) return res.status(404).json({ error: 'Produto não encontrado.' });
 
   const p = validateProduct(mergeForUpdate(cur.rows[0], patch));
+  await checarGtinLivre(p.gtin, id);
   const { rows } = await pool.query(
     `UPDATE produtos SET
        sku = $1, nome = $2, descricao = $3, categoria = $4, subcategoria = $5, marca = $6,
        preco = $7, preco_antigo = $8, badge = $9, imagem = $10, imagens = $11::jsonb,
-       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, variacoes = $16::jsonb, custo = $17, updated_at = NOW()
-     WHERE id = $18
+       ativo = $12, wpp = $13, mp_link = $14, estoque = $15, variacoes = $16::jsonb, custo = $17, gtin = $18, updated_at = NOW()
+     WHERE id = $19
      RETURNING *`,
     [...insertValues(p), id]
   );
