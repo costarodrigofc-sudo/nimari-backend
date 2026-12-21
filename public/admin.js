@@ -1730,15 +1730,47 @@
     if (scStream) { scStream.getTracks().forEach((t) => t.stop()); scStream = null; }
     const ov = $('scOverlay'); if (ov) ov.style.display = 'none';
   }
+
+  let scDetCls = null;
+  async function carregarDetector() {
+    if (scDetCls) return scDetCls;
+    if (!window.BarcodeDetectionAPI) {
+      await new Promise((ok, no) => {
+        const sc = document.createElement('script');
+        sc.src = '/vendor/barcode-detector.js?v=1';
+        sc.onload = ok; sc.onerror = () => no(new Error('Não consegui carregar o leitor. Digite o número do código.'));
+        document.head.appendChild(sc);
+      });
+    }
+    window.BarcodeDetectionAPI.setZXingModuleOverrides({ locateFile: (p) => '/vendor/' + p });
+    scDetCls = window.BarcodeDetectionAPI.BarcodeDetector;
+    return scDetCls;
+  }
+
+  async function lerFoto(file) {
+    if (!file) return;
+    try {
+      toast('Lendo a foto…');
+      const Det = await carregarDetector();
+      const det = new Det({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      const bmp = await createImageBitmap(file);
+      const r = await det.detect(bmp);
+      const c = r && r[0] ? String(r[0].rawValue).replace(/\D+/g, '') : '';
+      if (!c) { toast('Não achei código nessa foto. Tente de perto, com boa luz, ou digite o número.', true); return; }
+      pararScanner();
+      tratarGtin(c);
+    } catch (e) { toast(e.message || 'Falha ao ler a foto.', true); }
+  }
   window.fecharScanner = pararScanner;
 
   window.abrirScanner = async function () {
     let ov = $('scOverlay');
     if (!ov) {
       ov = document.createElement('div'); ov.id = 'scOverlay'; ov.className = 'sc-ov';
-      ov.innerHTML = '<div class="sc-box"><div class="sc-frame"><video id="scVideo" playsinline muted></video></div><div class="hint" id="scMsg" style="margin:10px 0;">Aponte para o código de barras da embalagem, bem iluminado e a uns 15 cm.</div><div style="display:flex;gap:8px;"><button type="button" class="btn" style="flex:1;" onclick="fecharScanner()">Cancelar</button></div></div>';
+      ov.innerHTML = '<div class="sc-box"><div class="sc-frame"><video id="scVideo" playsinline muted></video></div><div class="hint" id="scMsg" style="margin:10px 0;">Aponte para o código de barras da embalagem, bem iluminado e a uns 15 cm.</div><div style="display:flex;gap:8px;"><button type="button" class="btn" style="flex:1;" onclick="fecharScanner()">Cancelar</button><button type="button" class="btn" style="flex:1;" onclick="document.getElementById(\'scFoto\').click()">Tirar foto do código</button></div><input type="file" id="scFoto" accept="image/*" capture="environment" style="display:none"></div>';
       document.body.appendChild(ov);
       ov.addEventListener('click', (e) => { if (e.target === ov) pararScanner(); });
+      $('scFoto').addEventListener('change', (e) => { lerFoto(e.target.files[0]); e.target.value = ''; });
     }
     ov.style.display = 'flex';
     const msg = $('scMsg'), video = $('scVideo');
@@ -1754,31 +1786,22 @@
     };
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador não permite usar a câmera aqui.');
-      if ('BarcodeDetector' in window) {
-        scStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-        video.srcObject = scStream; await video.play();
-        const det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-        msg.textContent = 'Aponte para o código de barras da embalagem.';
-        scTimer = setInterval(async () => {
-          try { const r = await det.detect(video); if (r && r[0]) achou(r[0].rawValue); } catch (_e) {}
-        }, 250);
-      } else {
-        msg.textContent = 'Carregando leitor…';
-        if (!window.ZXing) {
-          await new Promise((ok, no) => {
-            const sc = document.createElement('script');
-            sc.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
-            sc.onload = ok; sc.onerror = () => no(new Error('Não consegui carregar o leitor. Digite o número do código.'));
-            document.head.appendChild(sc);
-          });
-        }
-        const hints = new Map();
-        hints.set(window.ZXing.DecodeHintType.POSSIBLE_FORMATS, [window.ZXing.BarcodeFormat.EAN_13, window.ZXing.BarcodeFormat.EAN_8, window.ZXing.BarcodeFormat.UPC_A, window.ZXing.BarcodeFormat.UPC_E]);
-        hints.set(window.ZXing.DecodeHintType.TRY_HARDER, true);
-        scZx = new window.ZXing.BrowserMultiFormatReader(hints, 300);
-        msg.textContent = 'Aponte para o código de barras da embalagem.';
-        await scZx.decodeFromConstraints({ video: { facingMode: { ideal: 'environment' } }, audio: false }, video, (res) => { if (res) achou(res.getText()); });
-      }
+      const Det = await carregarDetector();
+      scStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      video.srcObject = scStream;
+      try { await video.play(); } catch (_e) { /* já está tocando */ }
+      try { const tr = scStream.getVideoTracks()[0]; await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (_e) { /* nem toda câmera aceita */ }
+      const det = new Det({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      msg.textContent = 'Procurando o código… aponte para as barras, sem reflexo.';
+      const inicio = Date.now();
+      let ocupado = false;
+      scTimer = setInterval(async () => {
+        if (ocupado || !scAtivo || video.readyState < 2) return;
+        ocupado = true;
+        try { const r = await det.detect(video); if (r && r[0]) achou(r[0].rawValue); } catch (_e) { /* quadro ruim */ }
+        ocupado = false;
+        if (scAtivo && Date.now() - inicio > 15000) msg.textContent = 'Ainda não consegui. Afaste ou aproxime um pouco, ou use "Tirar foto do código" / digite o número.';
+      }, 200);
     } catch (e) {
       pararScanner();
       const nome = e && e.name;
