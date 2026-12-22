@@ -699,29 +699,80 @@ app.get(
   })
 );
 
-// Sugestão de nome/marca a partir de bases abertas (Open Beauty Facts / Open Food Facts). Opcional.
+// Sugestão de nome/marca pelo código de barras. Ordem: cache -> Cosmos (COSMOS_TOKEN) -> bases abertas -> IA com busca na web (ANTHROPIC_API_KEY)
+async function buscaCosmos(g) {
+  const tk = process.env.COSMOS_TOKEN;
+  if (!tk) return null;
+  try {
+    const r = await fetch(`https://api.cosmos.bluesoft.com.br/gtins/${g}.json`, {
+      headers: { 'X-Cosmos-Token': tk, 'User-Agent': 'Cosmos-API-Request', 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!r.ok) { if (r.status !== 404) console.error('[gtin] cosmos', r.status); return null; }
+    const j = await r.json();
+    if (!j || !j.description) return null;
+    return { nome: String(j.description), marca: j.brand && j.brand.name ? String(j.brand.name) : '', fonte: 'Cosmos (base brasileira de produtos)' };
+  } catch (e) { console.error('[gtin] cosmos falhou:', e.message); return null; }
+}
+
+async function buscaBasesAbertas(g) {
+  for (const base of ['openbeautyfacts', 'openfoodfacts']) {
+    try {
+      const r = await fetch(`https://world.${base}.org/api/v2/product/${g}.json?fields=product_name,brands,quantity`, {
+        signal: AbortSignal.timeout(4000), headers: { 'User-Agent': 'NIMARI-admin/1.0' },
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && j.status === 1 && j.product && j.product.product_name) {
+        return { nome: j.product.product_name, marca: String(j.product.brands || '').split(',')[0].trim(), fonte: base === 'openbeautyfacts' ? 'Open Beauty Facts' : 'Open Food Facts' };
+      }
+    } catch (_e) { /* próxima */ }
+  }
+  return null;
+}
+
+async function buscaIAWeb(g) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return null;
+  try {
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 600,
+        system: 'Você identifica produtos vendidos no Brasil pelo código de barras (EAN/GTIN). Pesquise na web o código exato. Só responda com um produto se alguma página encontrada citar ESSE número como código de barras/EAN/GTIN do produto. Se não tiver certeza, diga que não achou. Nunca invente. Responda SOMENTE um JSON: {"achou":true|false,"nome":"nome completo com volume/peso, como no rótulo","marca":"marca"}.',
+        messages: [{ role: 'user', content: `Qual é o produto com o código de barras ${g}? Pesquise.` }],
+        tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }],
+      }),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (!resp.ok) { console.error('[gtin] IA', resp.status, (await resp.text().catch(() => '')).slice(0, 200)); return null; }
+    const data = await resp.json();
+    const bruto = (Array.isArray(data.content) ? data.content : []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+    const i = bruto.indexOf('{'); const j = bruto.lastIndexOf('}');
+    if (i < 0 || j < i) return null;
+    const o = JSON.parse(bruto.slice(i, j + 1));
+    if (!o || o.achou !== true || !o.nome) return null;
+    return { nome: text(o.nome, 200), marca: text(o.marca, 100), fonte: 'pesquisa na internet (IA) — confira com a embalagem', ia: true };
+  } catch (e) { console.error('[gtin] IA falhou:', e.message); return null; }
+}
+
 app.get(
   '/api/gtin-sugestao/:codigo',
   requireAdmin,
   wrap(async (req, res) => {
     const g = String(req.params.codigo || '').replace(/\D+/g, '');
-    if (!g) return res.status(400).json({ error: 'Código inválido.' });
-    for (const base of ['openbeautyfacts', 'openfoodfacts']) {
-      try {
-        const ctl = new AbortController();
-        const t = setTimeout(() => ctl.abort(), 4000);
-        const r = await fetch(`https://world.${base}.org/api/v2/product/${g}.json?fields=product_name,brands,quantity,image_front_url`, {
-          signal: ctl.signal, headers: { 'User-Agent': 'NIMARI-admin/1.0' },
-        });
-        clearTimeout(t);
-        if (!r.ok) continue;
-        const j = await r.json();
-        if (j && j.status === 1 && j.product && j.product.product_name) {
-          return res.json({ achou: true, fonte: base, nome: j.product.product_name, marca: String(j.product.brands || '').split(',')[0].trim(), quantidade: j.product.quantity || '' });
-        }
-      } catch (_e) { /* tenta a próxima base */ }
+    if (!g || !gtinValido(g)) return res.status(400).json({ error: 'Código inválido.' });
+    await pool.query("CREATE TABLE IF NOT EXISTS gtin_cache (gtin TEXT PRIMARY KEY, nome TEXT NOT NULL, marca TEXT NOT NULL DEFAULT '', fonte TEXT NOT NULL DEFAULT '', criado TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+    const c = await pool.query('SELECT nome, marca, fonte FROM gtin_cache WHERE gtin = $1', [g]);
+    if (c.rowCount) return res.json({ achou: true, ...c.rows[0] });
+    const r = (await buscaCosmos(g)) || (await buscaBasesAbertas(g)) || (await buscaIAWeb(g));
+    if (!r) {
+      return res.json({ achou: false, fontes: { cosmos: Boolean(process.env.COSMOS_TOKEN), ia: Boolean(process.env.ANTHROPIC_API_KEY) } });
     }
-    res.json({ achou: false });
+    await pool.query('INSERT INTO gtin_cache (gtin, nome, marca, fonte) VALUES ($1,$2,$3,$4) ON CONFLICT (gtin) DO NOTHING', [g, r.nome, r.marca || '', r.fonte]).catch(() => {});
+    res.json({ achou: true, nome: r.nome, marca: r.marca || '', fonte: r.fonte });
   })
 );
 

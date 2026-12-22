@@ -1709,12 +1709,13 @@
       }
       scInfo('Código lido e válido.');
       if (!$('f-nome').value.trim() && !editId) {
+        scInfo('Código lido e válido. Procurando o produto na internet…');
         const s2 = await api(`/gtin-sugestao/${g}`).catch(() => null);
         if (s2 && s2.achou) {
-          scInfo(`Código lido. Encontrei em base aberta: <b>${esc(s2.nome)}</b>${s2.marca ? ' · ' + esc(s2.marca) : ''}. <a href="#" id="scUsar">Usar nome${s2.marca ? ' e marca' : ''}</a>`);
+          scInfo(`Encontrado: <b>${esc(s2.nome)}</b>${s2.marca ? ' · ' + esc(s2.marca) : ''} <span style="opacity:.7">(${esc(s2.fonte || '')})</span>. <a href="#" id="scUsar">Usar nome${s2.marca ? ' e marca' : ''}</a>`);
           $('scUsar').onclick = (e) => { e.preventDefault(); $('f-nome').value = s2.nome; if (s2.marca && !$('f-marca').value) $('f-marca').value = s2.marca; scInfo('Nome preenchido. Revise antes de salvar.'); };
         } else {
-          scInfo('Código lido e válido. Não achei o produto em bases abertas; digite o nome.');
+          scInfo('Código lido e válido. Não encontrei o produto nas bases consultadas; digite o nome.');
           $('f-nome').focus();
         }
       }
