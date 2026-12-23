@@ -537,9 +537,9 @@
       </div>
       <p class="hint">Escolha a quantidade de etiquetas de cada item. Quem ainda não tem código de barras recebe um <b>código interno da loja</b> (começa com 2) na hora de imprimir, e ele fica gravado no produto.</p>
       <div class="grid" style="margin:12px 0;">
-        <div><label for="etq-w">Largura da etiqueta (mm)</label><input id="etq-w" type="number" min="20" max="110" value="40" oninput="etqSalvarCfg()"></div>
-        <div><label for="etq-h">Altura da etiqueta (mm)</label><input id="etq-h" type="number" min="15" max="100" value="25" oninput="etqSalvarCfg()"></div>
-        <div><label for="etq-preco">Mostrar preço</label><select id="etq-preco" onchange="etqSalvarCfg()"><option value="1">Sim</option><option value="0">Não</option></select></div>
+        <div><label for="etq-w">Largura da etiqueta (mm)</label><input id="etq-w" type="number" min="20" max="110" value="50" oninput="etqSalvarCfg()"></div>
+        <div><label for="etq-h">Altura da etiqueta (mm)</label><input id="etq-h" type="number" min="15" max="100" value="30" oninput="etqSalvarCfg()"></div>
+        <div><label for="etq-preco">Mostrar preço</label><select id="etq-preco" onchange="etqSalvarCfg()"><option value="1">Sim (venda)</option><option value="0">Não (presente)</option></select></div>
         <div><label for="etq-busca">Filtrar produtos</label><input id="etq-busca" placeholder="Nome, marca ou código" oninput="etqRender()"></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -593,6 +593,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=22"></script>
+<script src="admin.js?v=23"></script>
 </body>
 </html>

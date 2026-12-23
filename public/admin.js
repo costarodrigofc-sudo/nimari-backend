@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'],['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -2084,23 +2084,36 @@
   };
 
   function etqHtml(lista, W, H, comPreco) {
-    const mod = Math.max(0.25, Math.floor(((W - 2) / 109) / 0.125) * 0.125);
-    const alt = Math.max(6, Math.min(14, H - 14));
+    const pad = 1.5;
+    const faixaLogo = Math.min(7, H * 0.2);            // faixa da logo (esquerda)
+    const faixaPreco = comPreco ? Math.min(7, H * 0.22) : 0; // faixa do preço (direita), fora do código
+    const disp = W - 2 * pad - faixaLogo - faixaPreco - (comPreco ? 1 : 0.5);
+    const mod = Math.max(0.25, Math.floor((disp / 109) / 0.125) * 0.125); // 109 módulos = barras + margens
+    const alt = Math.max(6, Math.min(13, H * 0.36));
+    const grande = W >= 48;
+    const fNome = grande ? 8 : 6.5, fVar = grande ? 8 : 6.5, fPreco = Math.min(13, faixaPreco * 1.75 || 0), fNum = grande ? 7 : 5.5;
+    const logoH = H - 2 * pad;
+    const base = location.origin;
     const un = (n) => `${n}mm`;
     const etq = lista.map((e) => {
       const lab = [e.tamanho, e.cor].filter(Boolean).join(' ');
       const svg = eanSvg(e.gtin, mod, alt);
-      const um = `<div class="l"><div class="n">${esc(e.nome)}</div><div class="r"><span>${esc(lab)}</span>${comPreco ? `<b>${esc(brl(e.preco))}</b>` : ''}</div><div class="b">${svg || ''}</div><div class="d">${esc(e.gtin)}</div></div>`;
+      const um = `<div class="l"><div class="lg"><img src="${base}/img/nimari-logo-etiqueta.png" alt=""></div><div class="m"><div class="n">${esc(e.nome)}</div><div class="v">${esc(lab)}</div><div class="b">${svg || ''}</div><div class="d">${esc(e.gtin)}</div></div>${comPreco ? `<div class="p"><span>${esc(brl(e.preco))}</span></div>` : ''}</div>`;
       return um.repeat(e.qtd);
     }).join('');
     return `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas Nimari</title><style>
       @page{size:${un(W)} ${un(H)};margin:0}
       *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}
-      .l{width:${un(W)};height:${un(H)};padding:1.2mm 1.5mm;overflow:hidden;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000;display:flex;flex-direction:column;align-items:center}
-      .n{width:100%;font-size:6.5pt;font-weight:700;line-height:1.15;max-height:2.4em;overflow:hidden}
-      .r{width:100%;display:flex;justify-content:space-between;font-size:7pt;line-height:1.2;margin:.4mm 0}
+      .l{width:${un(W)};height:${un(H)};padding:${un(pad)};overflow:hidden;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000;display:flex;align-items:stretch;gap:${un(comPreco ? 0.5 : 0.25)}}
+      .lg{flex:0 0 ${un(faixaLogo)};display:flex;align-items:center;justify-content:center}
+      .lg img{height:${un(logoH)};width:auto;max-width:${un(faixaLogo)};object-fit:contain;display:block}
+      .m{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;align-items:center}
+      .n{width:100%;font-size:${fNome}pt;font-weight:700;line-height:1.12;max-height:2.3em;overflow:hidden}
+      .v{width:100%;font-size:${fVar}pt;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .b{margin-top:auto;line-height:0}.b svg{display:block}
-      .d{font-size:6pt;letter-spacing:.35mm;line-height:1.1;margin-top:.3mm}
+      .d{font-size:${fNum}pt;letter-spacing:.3mm;line-height:1.1;margin-top:.3mm}
+      .p{flex:0 0 ${un(faixaPreco)};display:flex;align-items:center;justify-content:center}
+      .p span{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:700;font-size:${fPreco}pt;white-space:nowrap;line-height:1}
       @media screen{body{background:#ddd;padding:8px}.l{background:#fff;margin:0 0 8px;border:1px dashed #999}}
     </style></head><body>${etq}</body></html>`;
   }
@@ -2125,7 +2138,9 @@
       const html = etqHtml(r.etiquetas.filter((e) => eanModulos(e.gtin)), W, H, $('etq-preco').value === '1');
       w.document.open(); w.document.write(html); w.document.close();
       w.focus();
-      setTimeout(() => { try { w.print(); } catch (_e) { /* o usuário imprime pelo menu */ } }, 400);
+      const imgs = Array.from(w.document.images);
+      Promise.all(imgs.map((i) => (i.complete ? 1 : new Promise((ok) => { i.onload = i.onerror = ok; }))))
+        .then(() => setTimeout(() => { try { w.print(); } catch (_e) { /* o usuário imprime pelo menu */ } }, 300));
       const novos = r.etiquetas.filter((e) => e.novo).length;
       msg.className = 'msg ok';
       msg.textContent = `${r.etiquetas.reduce((a, e) => a + e.qtd, 0)} etiqueta(s) enviadas para impressão.${novos ? ` ${novos} código(s) interno(s) novo(s) criado(s).` : ''}${sem.length ? ` Atenção: ${sem.length} item(ns) com código de 14 dígitos não puderam ser desenhados.` : ''}`;
