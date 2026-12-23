@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -97,12 +97,12 @@
 
   /* ── ABAS ── */
   window.trocarAba = function (aba) {
-    const menu = aba === 'form' || aba === 'lote' ? 'lista' : aba;
+    const menu = aba === 'form' || aba === 'lote' || aba === 'etiquetas' ? 'lista' : aba;
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === menu));
-    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios', 'categorias'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios', 'categorias', 'etiquetas'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
     const T = {
       painel: ['Painel inicial', 'Visão geral da loja'], lista: ['Produtos', 'Catálogo e estoque'],
-      form: ['Produto', 'Cadastro e edição'], lote: ['Importar planilha', 'Cadastro em lote'],
+      form: ['Produto', 'Cadastro e edição'], etiquetas: ['Etiquetas e bipe', 'Códigos de barras, impressão e entrada de estoque'], lote: ['Importar planilha', 'Cadastro em lote'],
       vendas: ['Vendas', 'Pedidos, pagamentos e recibos'], clientes: ['Clientes', 'Cadastro e histórico'],
       config: ['Configurações', 'Dados da loja, recibo e backup'], categorias: ['Subcategorias', 'Criar, renomear e organizar'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
     }[aba] || ['Painel', ''];
@@ -506,7 +506,7 @@
     $('f-ativo').checked = p.ativo !== false;
     imagens = Array.isArray(p.imagens) && p.imagens.length ? [...p.imagens] : p.imagem ? [p.imagem] : [];
     renderImagens();
-    variacoes = (Array.isArray(p.variacoes) ? p.variacoes : []).map((v) => ({ tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? '' }));
+    variacoes = (Array.isArray(p.variacoes) ? p.variacoes : []).map((v) => ({ tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? '', gtin: v.gtin || '' }));
     renderVariacoes();
     $('formTitulo').textContent = `Editando #${p.id} · ${p.sku}`;
     const _tf = $('tabForm'); if (_tf) _tf.textContent = 'Editando produto';
@@ -629,7 +629,7 @@
       wpp: $('f-wpp').value.trim(),
       mp_link: $('f-mp').value.trim(),
       estoque: $('f-estoque').value.trim(),
-      variacoes: variacoes.map((v) => ({ tamanho: v.tamanho || '', cor: String(v.cor || '').trim(), estoque: v.estoque })),
+      variacoes: variacoes.map((v) => ({ tamanho: v.tamanho || '', cor: String(v.cor || '').trim(), estoque: v.estoque, gtin: String(v.gtin || '').replace(/\D+/g, '') })),
       ativo: $('f-ativo').checked,
       imagem: imagens[0] || '',
       imagens: [...imagens],
@@ -817,6 +817,7 @@
           </select>
           <input value="${esc(v.cor)}" placeholder="Cor" maxlength="40" onchange="updVar(${i}, 'cor', this.value)">
           <input value="${esc(v.estoque)}" placeholder="Estoque" inputmode="numeric" onchange="updVar(${i}, 'estoque', this.value)">
+          <input value="${esc(v.gtin || '')}" placeholder="Código de barras" inputmode="numeric" maxlength="14" title="Deixe em branco para gerar um código interno ao imprimir a etiqueta" onchange="updVar(${i}, 'gtin', this.value)">
           <button type="button" class="btn del sm" onclick="removerVariacao(${i})">✕</button>
         </div>`).join('')
       : '<p class="hint">Nenhuma variação. O produto usa apenas o campo Estoque.</p>';
@@ -840,7 +841,7 @@
   };
 
   window.addVariacao = function () {
-    variacoes.push({ tamanho: '', cor: '', estoque: '' });
+    variacoes.push({ tamanho: '', cor: '', estoque: '', gtin: '' });
     renderVariacoes();
   };
 
@@ -1088,9 +1089,10 @@
     const v = vendaAtual;
     const aberta = v.status !== 'cancelado';
     const itens = (v.itens || []).map((i, idx) => `
-      <div class="hist"><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''} · ${brl(i.preco)}</span><span><strong>${brl(i.subtotal)}</strong>${aberta ? ` <button type="button" class="btn sec sm" onclick="abrirTroca(${idx})">Trocar</button>` : ''}</span></div>`).join('')
+      <div class="hist"><span>${esc(i.qty)}x ${esc(i.nome)}${i.variacao ? ' (' + esc(i.variacao) + ')' : ''} · ${brl(i.preco)}</span><span><strong>${brl(i.subtotal)}</strong>${aberta ? ` <button type="button" class="btn sec sm" onclick="abrirTroca(${idx})">Trocar</button> <button type="button" class="btn del sm" onclick="excluirItemVenda(${idx})">Excluir</button>` : ''}</span></div>`).join('')
+      + (aberta ? '<div style="margin-top:10px;"><button type="button" class="btn sm" onclick="abrirAdicionar()">+ Adicionar item</button></div>' : '')
       + '<div id="trocaBox"></div>'
-      + ((v.trocas || []).length ? `<p class="hint" style="margin-top:10px;"><strong>Trocas feitas:</strong><br>${v.trocas.map((t) => `${esc(new Date(t.em).toLocaleDateString('pt-BR'))}: ${esc(t.de.qty)}x ${esc(t.de.nome)}${t.de.variacao ? ' (' + esc(t.de.variacao) + ')' : ''} &rarr; ${esc(t.para.qty)}x ${esc(t.para.nome)}${t.para.variacao ? ' (' + esc(t.para.variacao) + ')' : ''} (${t.diferenca > 0 ? '+' : ''}${brl(t.diferenca)})`).join('<br>')}</p>` : '');
+      + ((v.trocas || []).length ? `<p class="hint" style="margin-top:10px;"><strong>Alterações no pedido:</strong><br>${v.trocas.map((t) => { const dia = esc(new Date(t.em).toLocaleDateString('pt-BR')); const nm = (x) => `${esc(x.qty)}x ${esc(x.nome)}${x.variacao ? ' (' + esc(x.variacao) + ')' : ''}`; const df = `(${t.diferenca > 0 ? '+' : ''}${brl(t.diferenca)})`; return !t.de ? `${dia}: adicionado ${nm(t.para)} ${df}` : !t.para ? `${dia}: excluído ${nm(t.de)} ${df}` : `${dia}: ${nm(t.de)} &rarr; ${nm(t.para)} ${df}`; }).join('<br>')}</p>` : '');
     const pags = (v.pagamentos || []).map((p) => `
       <div class="hist ${p.estornado ? 'estornado' : ''}">
         <span>${esc(fmtDia(p.data))} · ${esc(p.meio)}${p.observacao ? ' · ' + esc(p.observacao) : ''}${p.estornado ? ' (estornado)' : ''}</span>
@@ -1178,8 +1180,15 @@
     const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
     return p && Array.isArray(p.variacoes) ? p.variacoes : [];
   }
+  let trocaModo = 'troca';
   function trocaPreview() {
     const v = vendaAtual, it = v.itens[trocaIdx];
+    if (trocaModo === 'add') {
+      const pa = produtos.find((x) => String(x.id) === $('tr-prod').value);
+      const pr = parseMoney($('tr-preco').value);
+      $('tr-prev').textContent = pa && Number.isFinite(pr) ? `Soma ${brl(pr * (parseInt($('tr-qe').value, 10) || 0))} ao total do pedido.` : '';
+      return;
+    }
     const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
     const el = $('tr-prev');
     if (!p) { el.textContent = ''; return; }
@@ -1198,6 +1207,7 @@
     trocaPreview();
   }
   window.abrirTroca = async function (idx) {
+    trocaModo = 'troca';
     if (!produtos.length) { try { produtos = await api('/produtos?all=1'); } catch (_) {} }
     trocaIdx = idx;
     const it = vendaAtual.itens[idx];
@@ -1864,5 +1874,309 @@
     if (!g) return;
     g.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tratarGtin(g.value); } });
     g.addEventListener('change', () => { if (g.value.trim()) tratarGtin(g.value); });
+  });
+
+  /* ---- adicionar / excluir item da venda ---- */
+  function acharPorCodigo(codigo) {
+    const g = String(codigo || '').replace(/\D+/g, '');
+    if (!g) return null;
+    for (const p of produtos) {
+      const vs = Array.isArray(p.variacoes) ? p.variacoes : [];
+      const i = vs.findIndex((x) => x.gtin === g);
+      if (i >= 0) return { p, v: vs[i], i };
+      if (p.gtin === g && !vs.length) return { p, v: null, i: -1 };
+    }
+    return null;
+  }
+  async function acharCodigo(codigo) {
+    const g = String(codigo || '').replace(/\D+/g, '');
+    let r = acharPorCodigo(g);
+    if (r) return r;
+    try {
+      const a = await api(`/bipar/${g}`);
+      if (a && a.achou) {
+        const idx = produtos.findIndex((x) => x.id === a.produto.id);
+        if (idx >= 0) produtos[idx] = a.produto; else produtos.push(a.produto);
+        r = acharPorCodigo(g);
+      }
+    } catch (_e) { /* sem resposta: trata como não achado */ }
+    return r;
+  }
+  const rotuloItem = (c) => `${c.p.nome}${c.v ? ' (' + [c.v.tamanho, c.v.cor].filter(Boolean).join(', ') + ')' : ''}`;
+
+  window.abrirAdicionar = async function () {
+    trocaModo = 'add';
+    trocaIdx = -1;
+    if (!produtos.length) { try { produtos = await api('/produtos?all=1'); } catch (_) {} }
+    const box = $('trocaBox');
+    box.innerHTML = `<div class="tr-box">
+      <strong>Adicionar item ao pedido</strong>
+      <div class="grid" style="margin-top:10px;">
+        <div class="full"><label for="ad-bipe">Bipar o código de barras</label><input id="ad-bipe" inputmode="numeric" placeholder="Bipe aqui (ou escolha abaixo)"></div>
+        <div><label for="tr-busca">Buscar por nome</label><input id="tr-busca" placeholder="Digite parte do nome"></div>
+        <div class="full"><label for="tr-prod">Item</label><select id="tr-prod"></select></div>
+        <div id="tr-varwrap"><label for="tr-var">Tamanho / cor</label><select id="tr-var"></select></div>
+        <div><label for="tr-qe">Quantidade</label><input id="tr-qe" type="number" min="1" max="99" value="1"></div>
+        <div><label for="tr-preco">Preço unitário (R$)</label><input id="tr-preco" inputmode="decimal"></div>
+      </div>
+      <p id="tr-prev" class="hint" style="margin:8px 0;"></p>
+      <button type="button" class="btn" onclick="confirmarAdicao()">Adicionar ao pedido</button>
+      <button type="button" class="btn sec" onclick="document.getElementById('trocaBox').innerHTML=''">Cancelar</button>
+      <div id="tr-msg" class="msg"></div></div>`;
+    const preencher = () => {
+      const q = semAcentoAdm($('tr-busca').value);
+      const atual = $('tr-prod').value;
+      const lista = produtos.filter((p) => p.ativo !== false && (!q || semAcentoAdm(p.nome).includes(q)));
+      $('tr-prod').innerHTML = lista.map((p) => `<option value="${p.id}">${esc(p.nome)} — ${brl(p.preco)}</option>`).join('') || '<option value="">Nenhum produto encontrado</option>';
+      if (lista.some((p) => String(p.id) === atual)) $('tr-prod').value = atual;
+      trocaProdChange(false);
+    };
+    $('tr-busca').addEventListener('input', preencher);
+    $('tr-prod').addEventListener('change', () => trocaProdChange(false));
+    ['tr-qe', 'tr-preco'].forEach((i) => $(i).addEventListener('input', trocaPreview));
+    $('ad-bipe').addEventListener('keydown', async (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const c = await acharCodigo($('ad-bipe').value);
+      $('ad-bipe').value = '';
+      if (!c) { $('tr-msg').textContent = 'Código não encontrado nos produtos.'; return; }
+      $('tr-msg').textContent = '';
+      $('tr-busca').value = '';
+      preencher();
+      $('tr-prod').value = String(c.p.id);
+      trocaProdChange(false);
+      if (c.i >= 0) $('tr-var').value = String(c.i);
+      $('tr-qe').value = '1';
+      trocaPreview();
+      $('tr-msg').className = 'msg ok';
+      $('tr-msg').textContent = `Selecionado: ${rotuloItem(c)}. Confirme para adicionar.`;
+    });
+    preencher();
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('ad-bipe').focus();
+  };
+
+  window.confirmarAdicao = async function () {
+    const msg = $('tr-msg');
+    msg.className = 'msg';
+    const p = produtos.find((x) => String(x.id) === $('tr-prod').value);
+    if (!p) { msg.textContent = 'Escolha o item.'; return; }
+    const vs = trocaVar();
+    const v = vs.length ? vs[Number($('tr-var').value)] : null;
+    if (vs.length && !v) { msg.textContent = 'Escolha o tamanho/cor.'; return; }
+    const preco = parseMoney($('tr-preco').value);
+    const body = { id: p.id, qty: Number($('tr-qe').value), tamanho: v ? v.tamanho || '' : '', cor: v ? v.cor || '' : '', preco: Number.isFinite(preco) && preco >= 0 ? preco : undefined };
+    try {
+      vendaAtual = await api(`/vendas/${vendaAtual.id}/itens`, { method: 'POST', body: JSON.stringify(body) });
+      renderDetalhe();
+      carregarProdutos();
+      carregarVendas(true);
+      toast(`Item adicionado. Novo total: ${brl(vendaAtual.total)}${vendaAtual.saldo > 0 ? '. Saldo a receber: ' + brl(vendaAtual.saldo) : ''}.`);
+    } catch (e) { msg.textContent = `Erro: ${e.detail || e.message}`; }
+  };
+
+  window.excluirItemVenda = async function (idx) {
+    const it = vendaAtual.itens[idx];
+    if (!it) return;
+    let qty = it.qty;
+    if (it.qty > 1) {
+      const r = window.prompt(`Quantas unidades de "${it.nome}" excluir do pedido? (1 a ${it.qty})`, String(it.qty));
+      if (r === null) return;
+      qty = parseInt(r, 10);
+      if (!Number.isInteger(qty) || qty < 1 || qty > it.qty) { toast('Quantidade inválida.', true); return; }
+    } else if (!window.confirm(`Excluir "${it.nome}${it.variacao ? ' (' + it.variacao + ')' : ''}" do pedido? O item volta ao estoque.`)) return;
+    try {
+      const r = await api(`/vendas/${vendaAtual.id}/itens/${idx}?qty=${qty}`, { method: 'DELETE' });
+      vendaAtual = r;
+      renderDetalhe();
+      carregarProdutos();
+      carregarVendas(true);
+      let aviso = `Item excluído e devolvido ao estoque. Novo total: ${brl(r.total)}.`;
+      if (r.a_devolver > 0) aviso += ` O cliente pagou ${brl(r.a_devolver)} a mais: devolva esse valor (estorne o pagamento e registre de novo só o valor certo).`;
+      toast(aviso);
+    } catch (e) { toast(e.message, true); }
+  };
+
+  /* ---- código de barras: desenho EAN ---- */
+  const EAN_L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+  const EAN_R = EAN_L.map((c) => c.split('').map((b) => (b === '1' ? '0' : '1')).join(''));
+  const EAN_G = EAN_R.map((c) => c.split('').reverse().join(''));
+  const EAN_PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+  function eanModulos(code) {
+    let c = String(code).replace(/\D+/g, '');
+    if (c.length === 12) c = '0' + c;
+    if (c.length === 13) {
+      const par = EAN_PAR[Number(c[0])];
+      let m = '101';
+      for (let i = 0; i < 6; i++) m += (par[i] === 'L' ? EAN_L : EAN_G)[Number(c[i + 1])];
+      m += '01010';
+      for (let i = 7; i < 13; i++) m += EAN_R[Number(c[i])];
+      return m + '101';
+    }
+    if (c.length === 8) {
+      let m = '101';
+      for (let i = 0; i < 4; i++) m += EAN_L[Number(c[i])];
+      m += '01010';
+      for (let i = 4; i < 8; i++) m += EAN_R[Number(c[i])];
+      return m + '101';
+    }
+    return null;
+  }
+  function eanSvg(code, modMm, altMm) {
+    const m = eanModulos(code);
+    if (!m) return '';
+    const Q = 7;
+    let rects = '';
+    for (let i = 0; i < m.length;) {
+      if (m[i] === '1') { let j = i; while (j < m.length && m[j] === '1') j++; rects += `<rect x="${i + Q}" y="0" width="${j - i}" height="1"/>`; i = j; } else i++;
+    }
+    const w = (m.length + 2 * Q) * modMm;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${m.length + 2 * Q} 1" preserveAspectRatio="none" width="${w}mm" height="${altMm}mm" shape-rendering="crispEdges" fill="#000">${rects}</svg>`;
+  }
+
+  /* ---- etiquetas ---- */
+  const ETQ_CFG = 'nimari_etq_cfg';
+  let etqQtd = {};
+  const etqChave = (p, v) => `${p.id}|${v ? v.tamanho || '' : ''}|${v ? v.cor || '' : ''}`;
+  window.abrirEtiquetas = async function () {
+    if (!produtos.length) { try { produtos = await api('/produtos?all=1'); } catch (_) {} }
+    try { const c = JSON.parse(localStorage.getItem(ETQ_CFG) || '{}'); if (c.w) $('etq-w').value = c.w; if (c.h) $('etq-h').value = c.h; if (c.p !== undefined) $('etq-preco').value = c.p; } catch (_e) { /* padrão */ }
+    trocarAba('etiquetas');
+    etqRender();
+    setTimeout(() => $('ent-cod') && $('ent-cod').focus(), 200);
+  };
+  window.etqSalvarCfg = function () { try { localStorage.setItem(ETQ_CFG, JSON.stringify({ w: $('etq-w').value, h: $('etq-h').value, p: $('etq-preco').value })); } catch (_e) { /* ok */ } };
+  function etqLinhas() {
+    const q = semAcentoAdm($('etq-busca').value);
+    const out = [];
+    produtos.filter((p) => p.ativo !== false && (!q || semAcentoAdm(`${p.nome} ${p.marca} ${p.sku} ${p.gtin || ''}`).includes(q))).forEach((p) => {
+      const vs = Array.isArray(p.variacoes) ? p.variacoes : [];
+      if (vs.length) vs.forEach((v) => out.push({ p, v }));
+      else out.push({ p, v: null });
+    });
+    return out;
+  }
+  window.etqRender = function () {
+    const linhas = etqLinhas();
+    $('etq-lista').innerHTML = linhas.map(({ p, v }, i) => {
+      const k = etqChave(p, v);
+      const lab = v ? [v.tamanho, v.cor].filter(Boolean).join(', ') : '';
+      const g = v ? v.gtin : p.gtin;
+      const est = (v ? v.estoque : p.estoque);
+      return `<div class="etq-row"><span><strong>${esc(p.nome)}</strong>${lab ? ' <small>(' + esc(lab) + ')</small>' : ''}<br><small>estoque: ${est === null || est === undefined || est === '' ? 'sem controle' : esc(est)}</small></span>
+        <input type="number" min="0" max="500" value="${esc(etqQtd[k] || 0)}" data-k="${esc(k)}" oninput="etqQtdSet(this)" title="Quantidade de etiquetas">
+        <span class="cod"><small>${g ? esc(g) : 'código novo será criado'}</small></span></div>`;
+    }).join('') || '<p class="hint">Nenhum produto encontrado.</p>';
+    etqResumo();
+  };
+  window.etqQtdSet = function (el) { etqQtd[el.dataset.k] = Math.max(0, Math.min(500, parseInt(el.value, 10) || 0)); etqResumo(); };
+  function etqResumo() {
+    const tot = Object.values(etqQtd).reduce((a, n) => a + n, 0);
+    const kinds = Object.values(etqQtd).filter((n) => n > 0).length;
+    $('etq-resumo').textContent = tot ? `${tot} etiqueta(s) de ${kinds} item(ns) selecionadas.` : 'Nenhuma etiqueta selecionada.';
+  }
+  window.etqPreencher = function (modo) {
+    etqLinhas().forEach(({ p, v }) => {
+      const est = v ? v.estoque : p.estoque;
+      etqQtd[etqChave(p, v)] = modo === 'zero' ? 0 : modo === 'um' ? 1 : Math.max(0, Math.min(500, Number(est) || 0));
+    });
+    etqRender();
+  };
+
+  function etqHtml(lista, W, H, comPreco) {
+    const mod = Math.max(0.25, Math.floor(((W - 2) / 109) / 0.125) * 0.125);
+    const alt = Math.max(6, Math.min(14, H - 14));
+    const un = (n) => `${n}mm`;
+    const etq = lista.map((e) => {
+      const lab = [e.tamanho, e.cor].filter(Boolean).join(' ');
+      const svg = eanSvg(e.gtin, mod, alt);
+      const um = `<div class="l"><div class="n">${esc(e.nome)}</div><div class="r"><span>${esc(lab)}</span>${comPreco ? `<b>${esc(brl(e.preco))}</b>` : ''}</div><div class="b">${svg || ''}</div><div class="d">${esc(e.gtin)}</div></div>`;
+      return um.repeat(e.qtd);
+    }).join('');
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas Nimari</title><style>
+      @page{size:${un(W)} ${un(H)};margin:0}
+      *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}
+      .l{width:${un(W)};height:${un(H)};padding:1.2mm 1.5mm;overflow:hidden;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000;display:flex;flex-direction:column;align-items:center}
+      .n{width:100%;font-size:6.5pt;font-weight:700;line-height:1.15;max-height:2.4em;overflow:hidden}
+      .r{width:100%;display:flex;justify-content:space-between;font-size:7pt;line-height:1.2;margin:.4mm 0}
+      .b{margin-top:auto;line-height:0}.b svg{display:block}
+      .d{font-size:6pt;letter-spacing:.35mm;line-height:1.1;margin-top:.3mm}
+      @media screen{body{background:#ddd;padding:8px}.l{background:#fff;margin:0 0 8px;border:1px dashed #999}}
+    </style></head><body>${etq}</body></html>`;
+  }
+  window.etqImprimir = async function () {
+    const msg = $('etq-msg');
+    msg.className = 'msg';
+    const sel = [];
+    produtos.forEach((p) => {
+      const vs = Array.isArray(p.variacoes) ? p.variacoes : [];
+      if (vs.length) vs.forEach((v) => { const q = etqQtd[etqChave(p, v)] || 0; if (q > 0) sel.push({ id: p.id, tamanho: v.tamanho || '', cor: v.cor || '', qtd: q }); });
+      else { const q = etqQtd[etqChave(p, null)] || 0; if (q > 0) sel.push({ id: p.id, qtd: q }); }
+    });
+    if (!sel.length) { msg.textContent = 'Informe a quantidade de etiquetas de pelo menos um item.'; return; }
+    const W = Math.max(20, Number($('etq-w').value) || 40);
+    const H = Math.max(15, Number($('etq-h').value) || 25);
+    const w = window.open('', '_blank');
+    if (!w) { msg.textContent = 'O navegador bloqueou a janela de impressão. Permita pop-ups para este site e tente de novo.'; return; }
+    w.document.write('<p style="font-family:sans-serif">Gerando etiquetas…</p>');
+    try {
+      const r = await api('/etiquetas/codigos', { method: 'POST', body: JSON.stringify({ itens: sel }) });
+      const sem = r.etiquetas.filter((e) => !eanModulos(e.gtin));
+      const html = etqHtml(r.etiquetas.filter((e) => eanModulos(e.gtin)), W, H, $('etq-preco').value === '1');
+      w.document.open(); w.document.write(html); w.document.close();
+      w.focus();
+      setTimeout(() => { try { w.print(); } catch (_e) { /* o usuário imprime pelo menu */ } }, 400);
+      const novos = r.etiquetas.filter((e) => e.novo).length;
+      msg.className = 'msg ok';
+      msg.textContent = `${r.etiquetas.reduce((a, e) => a + e.qtd, 0)} etiqueta(s) enviadas para impressão.${novos ? ` ${novos} código(s) interno(s) novo(s) criado(s).` : ''}${sem.length ? ` Atenção: ${sem.length} item(ns) com código de 14 dígitos não puderam ser desenhados.` : ''}`;
+      carregarProdutos().then(etqRender).catch(() => {});
+    } catch (e) { w.close(); msg.textContent = `Erro: ${e.message}`; }
+  };
+
+  /* ---- entrada de estoque por bipe ---- */
+  window.entradaBipe = async function () {
+    const cod = $('ent-cod').value.trim();
+    $('ent-cod').value = '';
+    if (!cod) return;
+    const qty = Math.max(1, parseInt($('ent-qty').value, 10) || 1);
+    const log = (txt, erro) => { const d = document.createElement('div'); d.textContent = txt; if (erro) d.style.color = '#ff8a8a'; $('ent-log').prepend(d); };
+    try {
+      const c = await acharCodigo(cod);
+      if (!c) { log(`${cod}: código não encontrado nos produtos.`, true); return; }
+      const r = await api('/estoque/entrada', { method: 'POST', body: JSON.stringify({ id: c.p.id, tamanho: c.v ? c.v.tamanho || '' : '', cor: c.v ? c.v.cor || '' : '', qty }) });
+      log(`+${qty} ${rotuloItem(c)} → estoque agora: ${r.estoque}`);
+      if (c.v) c.v.estoque = r.estoque; else c.p.estoque = r.estoque;
+      if (navigator.vibrate) navigator.vibrate(40);
+    } catch (e) { log(`${cod}: ${e.message}`, true); }
+    $('ent-cod').focus();
+  };
+
+  /* ---- bipar na lista de produtos e na nova venda ---- */
+  async function bipeLista(codigo) {
+    const c = await acharCodigo(codigo);
+    if (c) { $('busca').value = ''; window.editarProduto(c.p.id); toast(`Aberto: ${rotuloItem(c)}`); return; }
+    if (window.confirm(`O código ${codigo} ainda não está cadastrado. Cadastrar um produto novo com ele?`)) {
+      window.novoProduto();
+      $('f-gtin').value = codigo;
+      $('f-gtin').dispatchEvent(new Event('change'));
+    }
+  }
+  async function bipeVenda(codigo) {
+    const c = await acharCodigo(codigo);
+    $('vf-prodBusca').value = '';
+    if (!c) { toast(`Código ${codigo} não encontrado nos produtos.`, true); return; }
+    const est = c.v ? c.v.estoque : c.p.estoque;
+    if (est !== null && est !== undefined && est !== '' && Number(est) <= 0) { toast(`${rotuloItem(c)}: sem estoque.`, true); return; }
+    vfCand = [{ p: c.p, v: c.v }];
+    window.vfAdd(0);
+    toast(`Adicionado: ${rotuloItem(c)}`);
+    $('vf-prodBusca').focus();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const ehCodigo = (t) => /^\d{8,14}$/.test(String(t).trim());
+    const b = $('busca');
+    if (b) b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ehCodigo(b.value)) { e.preventDefault(); bipeLista(b.value.trim()); } });
+    const v = $('vf-prodBusca');
+    if (v) v.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ehCodigo(v.value)) { e.preventDefault(); bipeVenda(v.value.trim()); } });
   });
 })();

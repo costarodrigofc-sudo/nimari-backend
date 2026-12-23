@@ -72,8 +72,11 @@
     .st-novo { background: #b8862b; } .st-separado { background: #2f6fa3; } .st-entregue { background: var(--ok); } .st-cancelado { background: #555; }
     .grade { display: grid; gap: 10px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; margin-bottom: 10px; }
     .chk { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 6px 0; text-transform: none; letter-spacing: 0; font-size: .9rem; color: var(--txt); font-weight: 400; }
-    .var-row { display: grid; grid-template-columns: 130px 1fr 110px auto; gap: 8px; margin-bottom: 8px; align-items: center; }
+    .var-row { display: grid; grid-template-columns: 130px 1fr 100px 150px auto; gap: 8px; margin-bottom: 8px; align-items: center; }
     @media (max-width: 560px) { .var-row { grid-template-columns: 1fr 1fr; } }
+    .etq-row { display:grid; grid-template-columns: 1fr 80px 150px; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+    .etq-row small { color: var(--mut); }
+    @media (max-width: 560px) { .etq-row { grid-template-columns: 1fr 70px; } .etq-row .cod { grid-column: 1 / -1; } }
     .hist { font-size: .86rem; padding: 6px 0; border-bottom: 1px dashed var(--line); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
     .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -276,6 +279,7 @@
         <button type="button" class="btn sec" onclick="carregarProdutos()">Atualizar</button>
         <button type="button" class="btn" onclick="novoProduto()">+ Novo produto</button>
         <button type="button" class="btn sec" onclick="trocarAba('lote')">Importar planilha</button>
+        <button type="button" class="btn sec" onclick="abrirEtiquetas()">Etiquetas e bipe</button>
       </div>
       <div id="contagem" class="hint" style="margin-bottom:8px;"></div>
       <div id="lista"></div>
@@ -524,6 +528,38 @@
     </div>
 
     <!-- LOTE -->
+    <!-- ETIQUETAS E BIPE -->
+    <div id="aba-etiquetas" class="card hidden">
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <h3>Etiquetas com código de barras</h3>
+        <button type="button" class="btn sec sm" onclick="trocarAba('lista')">&larr; Voltar</button>
+      </div>
+      <p class="hint">Escolha a quantidade de etiquetas de cada item. Quem ainda não tem código de barras recebe um <b>código interno da loja</b> (começa com 2) na hora de imprimir, e ele fica gravado no produto.</p>
+      <div class="grid" style="margin:12px 0;">
+        <div><label for="etq-w">Largura da etiqueta (mm)</label><input id="etq-w" type="number" min="20" max="110" value="40" oninput="etqSalvarCfg()"></div>
+        <div><label for="etq-h">Altura da etiqueta (mm)</label><input id="etq-h" type="number" min="15" max="100" value="25" oninput="etqSalvarCfg()"></div>
+        <div><label for="etq-preco">Mostrar preço</label><select id="etq-preco" onchange="etqSalvarCfg()"><option value="1">Sim</option><option value="0">Não</option></select></div>
+        <div><label for="etq-busca">Filtrar produtos</label><input id="etq-busca" placeholder="Nome, marca ou código" oninput="etqRender()"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <button type="button" class="btn sec sm" onclick="etqPreencher('estoque')">Quantidade = estoque</button>
+        <button type="button" class="btn sec sm" onclick="etqPreencher('um')">1 de cada</button>
+        <button type="button" class="btn sec sm" onclick="etqPreencher('zero')">Zerar</button>
+        <button type="button" class="btn" onclick="etqImprimir()">Imprimir etiquetas</button>
+      </div>
+      <div id="etq-resumo" class="hint"></div>
+      <div id="etq-lista"></div>
+      <div id="etq-msg" class="msg"></div>
+
+      <h3 style="margin:26px 0 8px;">Entrada de estoque por bipe</h3>
+      <p class="hint">Bipe cada peça que chega: cada leitura soma a quantidade abaixo ao estoque daquela variação.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="ent-cod" inputmode="numeric" placeholder="Bipe aqui" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter'){event.preventDefault();entradaBipe();}">
+        <input id="ent-qty" type="number" min="1" max="9999" value="1" style="width:80px;" title="Quantidade por bipe">
+      </div>
+      <div id="ent-log" class="hint" style="margin-top:8px;"></div>
+    </div>
+
     <div id="aba-lote" class="card hidden">
       <h3 style="margin-bottom:8px;">Importar produtos por planilha (.xlsx / .csv)</h3>
       <p style="color:var(--mut);font-size:.88rem;margin-bottom:12px;">
@@ -555,6 +591,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=20"></script>
+<script src="admin.js?v=21"></script>
 </body>
 </html>

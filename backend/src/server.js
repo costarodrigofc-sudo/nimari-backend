@@ -152,6 +152,7 @@ UPDATE produtos SET ativo = TRUE WHERE ativo IS NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS produtos_sku_uq ON produtos (sku);
 CREATE UNIQUE INDEX IF NOT EXISTS produtos_gtin_uq ON produtos (gtin) WHERE gtin <> '';
+CREATE SEQUENCE IF NOT EXISTS gtin_interno_seq START 1;
 
 CREATE TABLE IF NOT EXISTS pedidos_loja (
   id SERIAL PRIMARY KEY,
@@ -512,7 +513,12 @@ function cleanVariacoes(v) {
       throw new ValidationError(`Variação repetida: ${[tamanho, cor].filter(Boolean).join(', ')}.`);
     }
     seen.add(key);
-    out.push({ tamanho, cor, estoque: parseEstoque(raw && raw.estoque) });
+    const gv = String((raw && raw.gtin) ?? '').replace(/\D+/g, '');
+    if (gv && (![8, 12, 13, 14].includes(gv.length) || !gtinValido(gv))) {
+      throw new ValidationError(`Código de barras inválido na variação ${[tamanho, cor].filter(Boolean).join(', ')}.`);
+    }
+    if (gv && out.some((o) => o.gtin === gv)) throw new ValidationError('Duas variações do mesmo produto não podem ter o mesmo código de barras.');
+    out.push({ tamanho, cor, estoque: parseEstoque(raw && raw.estoque), gtin: gv });
   }
   return out;
 }
@@ -681,10 +687,26 @@ const insertValues = (p) => [
 // ==========================================
 // ROTAS DE PRODUTOS
 // ==========================================
+// Quem usa o código: um produto (campo gtin) ou uma variação dele
+async function gtinEmUso(db, gtin, idIgnorar = 0) {
+  const r = await db.query(
+    "SELECT id, nome, gtin, variacoes FROM produtos WHERE id <> $2 AND (gtin = $1 OR variacoes @> jsonb_build_array(jsonb_build_object('gtin', $1::text))) LIMIT 1",
+    [gtin, idIgnorar]
+  );
+  return r.rowCount ? r.rows[0] : null;
+}
+
 async function checarGtinLivre(gtin, idAtual) {
   if (!gtin) return;
-  const r = await pool.query('SELECT id, nome FROM produtos WHERE gtin = $1 AND id <> $2 LIMIT 1', [gtin, idAtual]);
-  if (r.rowCount) throw new ValidationError(`Este código de barras já está no produto #${r.rows[0].id} (${r.rows[0].nome}).`);
+  const u = await gtinEmUso(pool, gtin, idAtual);
+  if (u) throw new ValidationError(`Este código de barras já está no produto #${u.id} (${u.nome}).`);
+}
+
+// Confere o código do produto e o de cada variação (contra outros produtos e entre si)
+async function checarGtinsProduto(p, idAtual) {
+  const todos = [p.gtin, ...(p.variacoes || []).map((v) => v.gtin)].filter(Boolean);
+  if (new Set(todos).size !== todos.length) throw new ValidationError('Há códigos de barras repetidos neste produto.');
+  for (const g of todos) await checarGtinLivre(g, idAtual);
 }
 
 // Procura produto pelo código de barras (admin): evita cadastro duplicado
@@ -694,8 +716,10 @@ app.get(
   wrap(async (req, res) => {
     const g = String(req.params.codigo || '').replace(/\D+/g, '');
     if (!g) return res.status(400).json({ error: 'Código inválido.' });
-    const r = await pool.query('SELECT * FROM produtos WHERE gtin = $1 LIMIT 1', [g]);
-    res.json({ gtin: g, valido: [8, 12, 13, 14].includes(g.length) && gtinValido(g), produto: r.rowCount ? serialize(r.rows[0], true) : null });
+    const u = await gtinEmUso(pool, g, 0);
+    let produto = null;
+    if (u) { const r = await pool.query('SELECT * FROM produtos WHERE id = $1', [u.id]); produto = serialize(r.rows[0], true); }
+    res.json({ gtin: g, valido: [8, 12, 13, 14].includes(g.length) && gtinValido(g), produto });
   })
 );
 
@@ -799,7 +823,7 @@ app.post(
   requireAdmin,
   wrap(async (req, res) => {
     const p = validateProduct(readFields(req.body));
-    await checarGtinLivre(p.gtin, 0);
+    await checarGtinsProduto(p, 0);
     const { rows } = await pool.query(`${INSERT_SQL} RETURNING *`, insertValues(p));
     res.status(201).json(serialize(rows[0], true));
   })
@@ -966,6 +990,11 @@ app.post(
           );
           if (ex.rowCount) p.sku = ex.rows[0].sku;
         }
+        if (p.variacoes.length) {
+          const exv = await client.query('SELECT variacoes FROM produtos WHERE sku = $1', [p.sku]);
+          const antigas = exv.rowCount && Array.isArray(exv.rows[0].variacoes) ? exv.rows[0].variacoes : [];
+          p.variacoes.forEach((v) => { if (!v.gtin) { const ant = findVar(antigas, v.tamanho, v.cor); if (ant && ant.gtin) v.gtin = ant.gtin; } });
+        }
         const r = await client.query(
           `${INSERT_SQL}
            ON CONFLICT (sku) DO UPDATE SET
@@ -1025,7 +1054,18 @@ const updateProduct = wrap(async (req, res) => {
   if (cur.rowCount === 0) return res.status(404).json({ error: 'Produto não encontrado.' });
 
   const p = validateProduct(mergeForUpdate(cur.rows[0], patch));
-  await checarGtinLivre(p.gtin, id);
+  // quem edita variações sem informar o código (API/planilha) não apaga os códigos já gerados
+  if (Array.isArray(patch.variacoes)) {
+    const antigas = Array.isArray(cur.rows[0].variacoes) ? cur.rows[0].variacoes : [];
+    p.variacoes.forEach((v, i) => {
+      const bruto = patch.variacoes[i];
+      if (!v.gtin && !(bruto && Object.prototype.hasOwnProperty.call(bruto, 'gtin'))) {
+        const ant = findVar(antigas, v.tamanho, v.cor);
+        if (ant && ant.gtin) v.gtin = ant.gtin;
+      }
+    });
+  }
+  await checarGtinsProduto(p, id);
   const { rows } = await pool.query(
     `UPDATE produtos SET
        sku = $1, nome = $2, descricao = $3, categoria = $4, subcategoria = $5, marca = $6,
@@ -1947,6 +1987,213 @@ app.post(
       const venda = await carregarVenda(pool, id);
       const pago = Number(venda.pago);
       res.json({ ...venda, troca: { diferenca, a_devolver: pago > total ? arred(pago - total) : 0 } });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// ---------- Código de barras: bipar, etiquetas e entrada de estoque ----------
+// Código interno da loja: EAN-13 começando com 2 (faixa reservada pela GS1 a uso interno; não serve para marketplace)
+const dvEan13 = (d12) => {
+  const d = String(d12).split('').map(Number);
+  const soma = d.reduce((a, n, i) => a + n * (i % 2 === 0 ? 1 : 3), 0);
+  return (10 - (soma % 10)) % 10;
+};
+async function proximoGtinInterno(client) {
+  for (let t = 0; t < 20; t++) {
+    const { rows } = await client.query("SELECT nextval('gtin_interno_seq') AS n");
+    const base = `2${String(rows[0].n).padStart(11, '0')}`.slice(0, 12);
+    const g = base + dvEan13(base);
+    if (!(await gtinEmUso(client, g, 0))) return g;
+  }
+  throw new Error('Não consegui gerar um código livre.');
+}
+
+// Quem é o código bipado: produto inteiro ou uma variação
+app.get(
+  '/api/bipar/:codigo',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const g = String(req.params.codigo || '').replace(/\D+/g, '');
+    if (!g) return res.status(400).json({ error: 'Código inválido.' });
+    const u = await gtinEmUso(pool, g, 0);
+    if (!u) return res.json({ achou: false, gtin: g });
+    const r = await pool.query('SELECT * FROM produtos WHERE id = $1', [u.id]);
+    const row = r.rows[0];
+    const vars = Array.isArray(row.variacoes) ? row.variacoes : [];
+    const v = vars.find((x) => x.gtin === g) || null;
+    res.json({ achou: true, gtin: g, produto: serialize(row, true), variacao: v ? { tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? null } : null });
+  })
+);
+
+// Etiquetas: garante um código para cada item pedido (cria o interno se faltar) e devolve os dados para imprimir
+app.post(
+  '/api/etiquetas/codigos',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const lista = Array.isArray(req.body && req.body.itens) ? req.body.itens : [];
+    if (!lista.length) throw new ValidationError('Escolha ao menos um item.');
+    if (lista.length > 200) throw new ValidationError('Máximo de 200 itens por impressão.');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const saida = [];
+      for (const it of lista) {
+        const id = Number(it && it.id);
+        const qtd = Math.min(500, Math.max(1, parseInt(it && it.qtd, 10) || 1));
+        const r = await client.query('SELECT * FROM produtos WHERE id = $1 FOR UPDATE', [id]);
+        if (!r.rowCount) throw new ValidationError('Produto não encontrado.');
+        const row = r.rows[0];
+        const vars = (Array.isArray(row.variacoes) ? row.variacoes : []).map((v) => ({ ...v }));
+        let gtin; let tamanho = ''; let cor = ''; let novo = false;
+        if (vars.length) {
+          const v = findVar(vars, it.tamanho, it.cor);
+          if (!v) throw new ValidationError(`Variação não encontrada em ${row.nome}.`);
+          tamanho = v.tamanho || ''; cor = v.cor || '';
+          if (!v.gtin) { v.gtin = await proximoGtinInterno(client); novo = true; await client.query('UPDATE produtos SET variacoes = $1::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(vars), id]); }
+          gtin = v.gtin;
+        } else {
+          if (!row.gtin) { row.gtin = await proximoGtinInterno(client); novo = true; await client.query('UPDATE produtos SET gtin = $1, updated_at = NOW() WHERE id = $2', [row.gtin, id]); }
+          gtin = row.gtin;
+        }
+        saida.push({ id, nome: row.nome, marca: row.marca || '', tamanho, cor, preco: Number(row.preco), gtin, qtd, novo });
+      }
+      await client.query('COMMIT');
+      res.json({ etiquetas: saida });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// Entrada de estoque (por bipe ou manual): soma a quantidade ao produto ou à variação
+app.post(
+  '/api/estoque/entrada',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const b = req.body || {};
+    const id = Number(b.id);
+    const qty = parseInt(b.qty, 10);
+    if (!Number.isInteger(id) || id <= 0) throw new ValidationError('Produto inválido.');
+    if (!Number.isInteger(qty) || qty < 1 || qty > 9999) throw new ValidationError('Quantidade inválida.');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r = await client.query('SELECT id, nome, estoque, variacoes FROM produtos WHERE id = $1 FOR UPDATE', [id]);
+      if (!r.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Produto não encontrado.' }); }
+      const p = lerProdutoLock(r.rows[0]);
+      let atual;
+      if (p.variacoes.length) {
+        const v = findVar(p.variacoes, b.tamanho, b.cor);
+        if (!v) throw new ValidationError('Variação não encontrada.');
+        if (v.estoque === null || v.estoque === undefined) throw new ValidationError('Esta variação não controla estoque. Defina uma quantidade no cadastro do produto.');
+        v.estoque = Number(v.estoque) + qty; atual = v.estoque;
+      } else {
+        if (p.estoque === null) throw new ValidationError('Este produto não controla estoque. Defina uma quantidade no cadastro do produto.');
+        p.estoque += qty; atual = p.estoque;
+      }
+      const total = p.variacoes.length ? totalVariacoes(p.variacoes) : p.estoque;
+      await client.query('UPDATE produtos SET estoque = $1, variacoes = $2::jsonb, updated_at = NOW() WHERE id = $3', [total, JSON.stringify(p.variacoes), id]);
+      await client.query('COMMIT');
+      res.json({ id, nome: p.nome, tamanho: b.tamanho || '', cor: b.cor || '', estoque: atual });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+// ---------- Adicionar / excluir item de uma venda ----------
+function totaisVenda(ped, itens) {
+  const subtotal = arred(itens.reduce((a, i) => a + Number(i.subtotal), 0));
+  const desconto = Number(ped.desconto || 0);
+  const taxa = Number(ped.taxa_entrega || 0);
+  if (desconto > subtotal) throw new ValidationError('O desconto da venda ficaria maior que o subtotal. Ajuste ou remova o desconto primeiro.');
+  return { subtotal, total: arred(subtotal - desconto + taxa) };
+}
+
+app.post(
+  '/api/vendas/:id/itens',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const b = req.body || {};
+    const qtd = b.qty === undefined || b.qty === '' ? 1 : Number(b.qty);
+    if (!Number.isInteger(qtd) || qtd < 1 || qtd > 99) throw new ValidationError('Quantidade inválida.');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
+      if (!cur.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Venda não encontrada.' }); }
+      const ped = cur.rows[0];
+      if (ped.status === 'cancelado') throw new ValidationError('Venda cancelada não pode ser alterada.');
+      const itens = (Array.isArray(ped.itens) ? ped.itens : []).map((i) => ({ ...i }));
+      const r = await reservarItens(client, [{ id: b.id, qty: qtd, tamanho: b.tamanho, cor: b.cor, preco: b.preco }], { admin: true });
+      if (r.problemas.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Não foi possível adicionar.', detail: `${detalheProblemas(r.problemas)}.`, problemas: r.problemas });
+      }
+      const entra = r.itens[0];
+      const igual = itens.find((i) => Number(i.produto_id) === entra.produto_id && (i.tamanho || '') === (entra.tamanho || '') && (i.cor || '') === (entra.cor || '') && Number(i.preco) === entra.preco);
+      if (igual) { igual.qty = Number(igual.qty) + entra.qty; igual.subtotal = arred(Number(igual.preco) * igual.qty); }
+      else itens.push(entra);
+      const { subtotal, total } = totaisVenda(ped, itens);
+      const reg = { em: new Date().toISOString(), de: null, para: { nome: entra.nome, variacao: entra.variacao || '', qty: entra.qty, preco: entra.preco }, diferenca: arred(entra.subtotal) };
+      const trocas = [...(Array.isArray(ped.trocas) ? ped.trocas : []), reg];
+      await client.query('UPDATE pedidos_loja SET itens = $1::jsonb, subtotal = $2, total = $3, trocas = $4::jsonb, updated_at = NOW() WHERE id = $5', [JSON.stringify(itens), subtotal, total, JSON.stringify(trocas), id]);
+      await client.query('COMMIT');
+      res.json(await carregarVenda(pool, id));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
+app.delete(
+  '/api/vendas/:id/itens/:indice',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const indice = Number(req.params.indice);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(indice) || indice < 0) return res.status(400).json({ error: 'Parâmetros inválidos.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
+      if (!cur.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Venda não encontrada.' }); }
+      const ped = cur.rows[0];
+      if (ped.status === 'cancelado') throw new ValidationError('Venda cancelada não pode ser alterada.');
+      const itens = (Array.isArray(ped.itens) ? ped.itens : []).map((i) => ({ ...i }));
+      const it = itens[indice];
+      if (!it) throw new ValidationError('Item não encontrado na venda.');
+      const qtdTira = req.query.qty === undefined ? Number(it.qty) : Number(req.query.qty);
+      if (!Number.isInteger(qtdTira) || qtdTira < 1 || qtdTira > Number(it.qty)) throw new ValidationError('Quantidade inválida.');
+      const sobra = Number(it.qty) - qtdTira;
+      if (itens.length === 1 && sobra === 0) throw new ValidationError('A venda ficaria sem itens. Para desfazer a venda inteira, cancele-a.');
+      await devolverItemEstoque(client, it, qtdTira);
+      const preco = Number(it.preco);
+      if (sobra === 0) itens.splice(indice, 1);
+      else { it.qty = sobra; it.subtotal = arred(preco * sobra); }
+      const { subtotal, total } = totaisVenda(ped, itens);
+      const reg = { em: new Date().toISOString(), de: { nome: it.nome, variacao: it.variacao || '', qty: qtdTira, preco }, para: null, diferenca: -arred(preco * qtdTira) };
+      const trocas = [...(Array.isArray(ped.trocas) ? ped.trocas : []), reg];
+      await client.query('UPDATE pedidos_loja SET itens = $1::jsonb, subtotal = $2, total = $3, trocas = $4::jsonb, updated_at = NOW() WHERE id = $5', [JSON.stringify(itens), subtotal, total, JSON.stringify(trocas), id]);
+      await client.query('COMMIT');
+      const venda = await carregarVenda(pool, id);
+      res.json({ ...venda, a_devolver: Number(venda.pago) > total ? arred(Number(venda.pago) - total) : 0 });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
