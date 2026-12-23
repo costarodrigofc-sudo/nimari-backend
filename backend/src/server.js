@@ -1956,6 +1956,47 @@ app.post(
   })
 );
 
+// Desconto da venda: aplica, altera ou remove (valor 0). Recalcula o total; não mexe em estoque nem em pagamentos.
+app.post(
+  '/api/vendas/:id/desconto',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido.' });
+    const b = req.body || {};
+    const tipo = String(b.tipo || 'v').toLowerCase() === 'p' ? 'p' : 'v';
+    const entrada = parseMoeda(b.valor, 'Desconto');
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const cur = await client.query('SELECT * FROM pedidos_loja WHERE id = $1 FOR UPDATE', [id]);
+      if (!cur.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Venda não encontrada.' }); }
+      const ped = cur.rows[0];
+      if (ped.status === 'cancelado') throw new ValidationError('Venda cancelada não pode ser alterada.');
+      const subtotal = Number(ped.subtotal || 0);
+      const taxa = Number(ped.taxa_entrega || 0);
+      if (tipo === 'p' && entrada > 100) throw new ValidationError('O desconto em porcentagem não pode passar de 100%.');
+      const desconto = tipo === 'p' ? arred((subtotal * entrada) / 100) : arred(entrada);
+      if (desconto > subtotal) throw new ValidationError('O desconto não pode ser maior que o subtotal.');
+      const total = arred(subtotal - desconto + taxa);
+      const pg = await client.query('SELECT COALESCE(SUM(valor), 0) AS pago FROM pagamentos_loja WHERE venda_id = $1 AND NOT estornado', [id]);
+      const pagoAntes = Number(pg.rows[0].pago);
+      if (pagoAntes > total) {
+        throw new ValidationError(`O cliente já pagou ${pagoAntes.toFixed(2).replace('.', ',')}, mais que o novo total (${total.toFixed(2).replace('.', ',')}). Estorne a diferença nos pagamentos antes de aplicar esse desconto.`);
+      }
+      await client.query('UPDATE pedidos_loja SET desconto = $1, total = $2, updated_at = NOW() WHERE id = $3', [desconto, total, id]);
+      await client.query('COMMIT');
+      res.json(await carregarVenda(pool, id));
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
 // Dados que não mexem em valores: observações, vencimento, origem e data
 app.patch(
   '/api/vendas/:id',

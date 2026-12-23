@@ -1116,6 +1116,17 @@
         <div class="totais">
           <div><span>Subtotal</span><span>${brl(v.subtotal)}</span></div>
           ${v.desconto > 0 ? `<div><span>Desconto</span><span>- ${brl(v.desconto)}</span></div>` : ''}
+          ${aberta ? `<div id="dsc-linha"><span></span><span><button type="button" class="btn sec sm" onclick="abrirDesconto()">${v.desconto > 0 ? 'Alterar desconto' : 'Aplicar desconto'}</button></span></div>
+          <div id="dsc-box" class="hidden" style="padding:10px;border:1px solid #3a3236;border-radius:10px;margin:6px 0;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="dsc-tipo" style="width:auto;"><option value="v">R$</option><option value="p">%</option></select>
+              <input id="dsc-valor" inputmode="decimal" placeholder="Ex.: 10,00" style="flex:1;min-width:110px;">
+              <button type="button" class="btn sm" onclick="confirmarDesconto()">Aplicar</button>
+              ${v.desconto > 0 ? '<button type="button" class="btn sec sm" onclick="removerDesconto()">Remover desconto</button>' : ''}
+            </div>
+            <div class="hint" id="dsc-prev" style="margin-top:6px;"></div>
+            <div class="msg" id="dsc-msg"></div>
+          </div>` : ''}
           ${v.taxa_entrega > 0 ? `<div><span>Taxa de entrega</span><span>${brl(v.taxa_entrega)}</span></div>` : ''}
           <div class="t"><span>Total</span><span>${brl(v.total)}</span></div>
           <div><span>Pago</span><span>${brl(v.pago)}</span></div>
@@ -1220,6 +1231,43 @@
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   const semAcentoAdm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  /* ---- desconto na venda ---- */
+  function calcDescontoPrev() {
+    const v = vendaAtual;
+    const n = parseMoney($('dsc-valor').value);
+    const val = Number.isFinite(n) && n > 0 ? n : 0;
+    const d = Math.min(v.subtotal, Math.round(($('dsc-tipo').value === 'p' ? (v.subtotal * Math.min(val, 100)) / 100 : val) * 100) / 100);
+    const total = Math.round((v.subtotal - d + (v.taxa_entrega || 0)) * 100) / 100;
+    $('dsc-prev').textContent = `Desconto de ${brl(d)}. Novo total: ${brl(total)}${v.pago > total ? ' (o cliente já pagou mais que isso)' : ''}.`;
+  }
+  window.abrirDesconto = function () {
+    const box = $('dsc-box');
+    box.classList.toggle('hidden');
+    if (box.classList.contains('hidden')) return;
+    $('dsc-tipo').value = 'v';
+    $('dsc-valor').value = vendaAtual.desconto > 0 ? String(vendaAtual.desconto).replace('.', ',') : '';
+    $('dsc-valor').oninput = calcDescontoPrev;
+    $('dsc-tipo').onchange = calcDescontoPrev;
+    calcDescontoPrev();
+    $('dsc-valor').focus();
+  };
+  async function enviarDesconto(tipo, valor) {
+    const msg = $('dsc-msg');
+    msg.className = 'msg';
+    try {
+      vendaAtual = await api(`/vendas/${vendaAtual.id}/desconto`, { method: 'POST', body: JSON.stringify({ tipo, valor }) });
+      renderDetalhe();
+      carregarVendas(true);
+      toast(vendaAtual.desconto > 0 ? `Desconto de ${brl(vendaAtual.desconto)} aplicado. Novo total: ${brl(vendaAtual.total)}.` : 'Desconto removido.');
+    } catch (e) { msg.textContent = `Erro: ${e.message}`; }
+  }
+  window.confirmarDesconto = function () {
+    const n = parseMoney($('dsc-valor').value);
+    if (!Number.isFinite(n) || n < 0) { $('dsc-msg').textContent = 'Informe um valor válido.'; return; }
+    enviarDesconto($('dsc-tipo').value, n);
+  };
+  window.removerDesconto = function () { enviarDesconto('v', 0); };
+
   window.confirmarTroca = async function () {
     const msg = $('tr-msg');
     msg.className = 'msg';
