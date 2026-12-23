@@ -271,6 +271,7 @@
     <div id="aba-lista" class="card">
       <div class="toolbar">
         <input id="busca" placeholder="Buscar por nome, código ou categoria..." oninput="renderLista()">
+        <button type="button" class="btn sec" onclick="camBipe('lista')" title="Ler código de barras com a câmera">Câmera</button>
         <select id="filtroStatus" onchange="renderLista()">
           <option value="todos">Todos</option>
           <option value="ativos">Ativos</option>
@@ -410,7 +411,7 @@
 
         <div class="card">
           <h3 style="margin-bottom:12px;">Itens</h3>
-          <input id="vf-prodBusca" placeholder="Buscar produto por nome ou código..." oninput="vfBuscarProduto()">
+          <div style="display:flex;gap:8px;"><input id="vf-prodBusca" placeholder="Buscar produto por nome ou código..." oninput="vfBuscarProduto()" style="flex:1;"><button type="button" class="btn sec" onclick="camBipe('venda')" title="Bipar com a câmera">Câmera</button></div>
           <div id="vf-prodResultados" class="resultados"></div>
           <div id="vf-itens"></div>
         </div>
@@ -554,7 +555,8 @@
       <h3 style="margin:26px 0 8px;">Entrada de estoque por bipe</h3>
       <p class="hint">Bipe cada peça que chega: cada leitura soma a quantidade abaixo ao estoque daquela variação.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input id="ent-cod" inputmode="numeric" placeholder="Bipe aqui" style="flex:1;min-width:180px;" onkeydown="if(event.key==='Enter'){event.preventDefault();entradaBipe();}">
+        <input id="ent-cod" inputmode="numeric" placeholder="Bipe aqui" style="flex:1;min-width:140px;" onkeydown="if(event.key==='Enter'){event.preventDefault();entradaBipe();}">
+        <button type="button" class="btn sec" onclick="camBipe('entrada')">Câmera</button>
         <input id="ent-qty" type="number" min="1" max="9999" value="1" style="width:80px;" title="Quantidade por bipe">
       </div>
       <div id="ent-log" class="hint" style="margin-top:8px;"></div>
@@ -591,6 +593,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=21"></script>
+<script src="admin.js?v=22"></script>
 </body>
 </html>

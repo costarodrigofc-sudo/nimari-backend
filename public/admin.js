@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'],['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -1912,7 +1912,7 @@
     box.innerHTML = `<div class="tr-box">
       <strong>Adicionar item ao pedido</strong>
       <div class="grid" style="margin-top:10px;">
-        <div class="full"><label for="ad-bipe">Bipar o código de barras</label><input id="ad-bipe" inputmode="numeric" placeholder="Bipe aqui (ou escolha abaixo)"></div>
+        <div class="full"><label for="ad-bipe">Bipar o código de barras</label><div style="display:flex;gap:8px;"><input id="ad-bipe" inputmode="numeric" placeholder="Bipe aqui (ou escolha abaixo)" style="flex:1;"><button type="button" class="btn sec" onclick="camBipe('add')">Câmera</button></div></div>
         <div><label for="tr-busca">Buscar por nome</label><input id="tr-busca" placeholder="Digite parte do nome"></div>
         <div class="full"><label for="tr-prod">Item</label><select id="tr-prod"></select></div>
         <div id="tr-varwrap"><label for="tr-var">Tamanho / cor</label><select id="tr-var"></select></div>
@@ -1934,12 +1934,10 @@
     $('tr-busca').addEventListener('input', preencher);
     $('tr-prod').addEventListener('change', () => trocaProdChange(false));
     ['tr-qe', 'tr-preco'].forEach((i) => $(i).addEventListener('input', trocaPreview));
-    $('ad-bipe').addEventListener('keydown', async (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      const c = await acharCodigo($('ad-bipe').value);
+    window.__addBipe = async (codigo) => {
+      const c = await acharCodigo(codigo);
       $('ad-bipe').value = '';
-      if (!c) { $('tr-msg').textContent = 'Código não encontrado nos produtos.'; return; }
+      if (!c) { $('tr-msg').textContent = 'Código não encontrado nos produtos.'; return { ok: false, msg: 'Código não encontrado nos produtos.' }; }
       $('tr-msg').textContent = '';
       $('tr-busca').value = '';
       preencher();
@@ -1950,7 +1948,9 @@
       trocaPreview();
       $('tr-msg').className = 'msg ok';
       $('tr-msg').textContent = `Selecionado: ${rotuloItem(c)}. Confirme para adicionar.`;
-    });
+      return { ok: true, msg: `Selecionado: ${rotuloItem(c)}` };
+    };
+    $('ad-bipe').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); window.__addBipe($('ad-bipe').value); } });
     preencher();
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     $('ad-bipe').focus();
@@ -2134,44 +2134,131 @@
   };
 
   /* ---- entrada de estoque por bipe ---- */
-  window.entradaBipe = async function () {
-    const cod = $('ent-cod').value.trim();
-    $('ent-cod').value = '';
-    if (!cod) return;
+  async function processaEntrada(cod) {
     const qty = Math.max(1, parseInt($('ent-qty').value, 10) || 1);
     const log = (txt, erro) => { const d = document.createElement('div'); d.textContent = txt; if (erro) d.style.color = '#ff8a8a'; $('ent-log').prepend(d); };
     try {
       const c = await acharCodigo(cod);
-      if (!c) { log(`${cod}: código não encontrado nos produtos.`, true); return; }
+      if (!c) { log(`${cod}: código não encontrado nos produtos.`, true); return { ok: false, msg: `${cod}: não encontrado` }; }
       const r = await api('/estoque/entrada', { method: 'POST', body: JSON.stringify({ id: c.p.id, tamanho: c.v ? c.v.tamanho || '' : '', cor: c.v ? c.v.cor || '' : '', qty }) });
       log(`+${qty} ${rotuloItem(c)} → estoque agora: ${r.estoque}`);
       if (c.v) c.v.estoque = r.estoque; else c.p.estoque = r.estoque;
-      if (navigator.vibrate) navigator.vibrate(40);
-    } catch (e) { log(`${cod}: ${e.message}`, true); }
+      return { ok: true, msg: `+${qty} ${rotuloItem(c)} (estoque ${r.estoque})` };
+    } catch (e) { log(`${cod}: ${e.message}`, true); return { ok: false, msg: `${cod}: ${e.message}` }; }
+  }
+  window.entradaBipe = async function () {
+    const cod = $('ent-cod').value.trim();
+    $('ent-cod').value = '';
+    if (!cod) return;
+    const r = await processaEntrada(cod);
+    if (r.ok && navigator.vibrate) navigator.vibrate(40);
     $('ent-cod').focus();
   };
 
   /* ---- bipar na lista de produtos e na nova venda ---- */
-  async function bipeLista(codigo) {
+  async function bipeLista(codigo, viaCamera) {
     const c = await acharCodigo(codigo);
-    if (c) { $('busca').value = ''; window.editarProduto(c.p.id); toast(`Aberto: ${rotuloItem(c)}`); return; }
+    if (c) { $('busca').value = ''; window.editarProduto(c.p.id); toast(`Aberto: ${rotuloItem(c)}`); return { ok: true, msg: `Aberto: ${rotuloItem(c)}` }; }
     if (window.confirm(`O código ${codigo} ainda não está cadastrado. Cadastrar um produto novo com ele?`)) {
       window.novoProduto();
       $('f-gtin').value = codigo;
       $('f-gtin').dispatchEvent(new Event('change'));
     }
+    return { ok: false, msg: `${codigo}: não cadastrado` };
   }
   async function bipeVenda(codigo) {
     const c = await acharCodigo(codigo);
     $('vf-prodBusca').value = '';
-    if (!c) { toast(`Código ${codigo} não encontrado nos produtos.`, true); return; }
+    if (!c) { toast(`Código ${codigo} não encontrado nos produtos.`, true); return { ok: false, msg: `${codigo}: não encontrado nos produtos` }; }
     const est = c.v ? c.v.estoque : c.p.estoque;
-    if (est !== null && est !== undefined && est !== '' && Number(est) <= 0) { toast(`${rotuloItem(c)}: sem estoque.`, true); return; }
+    if (est !== null && est !== undefined && est !== '' && Number(est) <= 0) { toast(`${rotuloItem(c)}: sem estoque.`, true); return { ok: false, msg: `${rotuloItem(c)}: sem estoque` }; }
     vfCand = [{ p: c.p, v: c.v }];
     window.vfAdd(0);
     toast(`Adicionado: ${rotuloItem(c)}`);
     $('vf-prodBusca').focus();
+    return { ok: true, msg: `Adicionado: ${rotuloItem(c)}` };
   }
+
+  /* ---- bipar com a câmera do celular (leitura contínua) ---- */
+  let cbStream = null, cbTimer = null, cbAtivo = false;
+  function cbParar() {
+    cbAtivo = false;
+    if (cbTimer) { clearInterval(cbTimer); cbTimer = null; }
+    if (cbStream) { cbStream.getTracks().forEach((t) => t.stop()); cbStream = null; }
+    const ov = $('cbOverlay'); if (ov) ov.style.display = 'none';
+  }
+  window.cbFechar = cbParar;
+  function cbBip() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ac = new AC(); const o = ac.createOscillator(); const g = ac.createGain();
+      o.frequency.value = 1100; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.09);
+      setTimeout(() => ac.close(), 300);
+    } catch (_e) { /* sem som */ }
+  }
+  const CB_MODOS = {
+    venda: { titulo: 'Bipar itens da venda', continuo: true, tratar: (c) => bipeVenda(c) },
+    entrada: { titulo: 'Entrada de estoque', continuo: true, tratar: (c) => processaEntrada(c) },
+    add: { titulo: 'Adicionar item ao pedido', continuo: false, tratar: (c) => window.__addBipe(c) },
+    lista: { titulo: 'Abrir ou cadastrar produto', continuo: false, tratar: (c) => bipeLista(c, true) },
+  };
+  window.camBipe = async function (modo) {
+    const cfg = CB_MODOS[modo];
+    if (!cfg) return;
+    let ov = $('cbOverlay');
+    if (!ov) {
+      ov = document.createElement('div'); ov.id = 'cbOverlay'; ov.className = 'sc-ov';
+      ov.innerHTML = '<div class="sc-box"><div id="cbTitulo" style="font-weight:700;margin-bottom:8px;"></div><div class="sc-frame"><video id="cbVideo" playsinline muted></video></div><div id="cbMsg" class="hint" style="margin:10px 0;"></div><div id="cbLog" style="font-size:13px;min-height:54px;"></div><div style="display:flex;gap:8px;margin-top:8px;"><button type="button" class="btn" style="flex:1;" onclick="cbFechar()">Concluir</button></div></div>';
+      document.body.appendChild(ov);
+    }
+    $('cbTitulo').textContent = cfg.titulo;
+    $('cbLog').innerHTML = '';
+    ov.style.display = 'flex';
+    const msg = $('cbMsg'), video = $('cbVideo');
+    msg.textContent = 'Abrindo a câmera…';
+    cbAtivo = true;
+    let ultimoCodigo = '', ultimoVisto = 0, ocupado = false;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador não permite usar a câmera aqui.');
+      const Det = await carregarDetector();
+      cbStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      video.srcObject = cbStream;
+      try { await video.play(); } catch (_e) { /* já tocando */ }
+      try { await cbStream.getVideoTracks()[0].applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (_e) { /* ok */ }
+      const det = new Det({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      msg.textContent = cfg.continuo ? 'Aponte para cada etiqueta. Tire a peça da frente da câmera antes de bipar a próxima.' : 'Aponte para o código de barras.';
+      cbTimer = setInterval(async () => {
+        if (ocupado || !cbAtivo || video.readyState < 2) return;
+        ocupado = true;
+        try {
+          const r = await det.detect(video);
+          const agora = Date.now();
+          const c = r && r[0] ? String(r[0].rawValue).replace(/\D+/g, '') : '';
+          if (c && gtinOk(c)) {
+            // o mesmo código só vale de novo depois de sair do quadro
+            const mesmo = c === ultimoCodigo && agora - ultimoVisto < 900;
+            ultimoCodigo = c; ultimoVisto = agora;
+            if (!mesmo) {
+              cbBip(); if (navigator.vibrate) navigator.vibrate(60);
+              const res = await cfg.tratar(c);
+              const d = document.createElement('div');
+              d.textContent = res && res.msg ? res.msg : c;
+              d.style.color = res && res.ok ? '#9fe0bb' : '#ff8a8a';
+              $('cbLog').prepend(d);
+              while ($('cbLog').children.length > 4) $('cbLog').lastChild.remove();
+              if (!cfg.continuo && res && res.ok) { cbParar(); }
+              ultimoVisto = Date.now();
+            }
+          }
+        } catch (_e) { /* quadro ruim */ }
+        ocupado = false;
+      }, 200);
+    } catch (e) {
+      cbParar();
+      toast(e && e.name === 'NotAllowedError' ? 'Permita o acesso à câmera no navegador e tente de novo.' : (e.message || 'Não foi possível abrir a câmera.'), true);
+    }
+  };
   document.addEventListener('DOMContentLoaded', () => {
     const ehCodigo = (t) => /^\d{8,14}$/.test(String(t).trim());
     const b = $('busca');
