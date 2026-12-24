@@ -186,7 +186,7 @@ html { scroll-padding-top: calc(84px + var(--bar) + var(--cb)); }
   .how-grid { grid-template-columns: 1fr; gap: .9rem; }
   .how-grid li { padding: 1.5rem; }
 }
-@media (max-width: 768px) {
+@media (max-width: 468px) {
   :root { --bar: 34px; }
   .topbar { font-size: .62rem; letter-spacing: .08em; }
   .hero { grid-template-columns: 1fr; padding: calc(72px + var(--bar) + 1.6rem) 0 2.5rem; }
@@ -204,7 +204,7 @@ html { scroll-padding-top: calc(84px + var(--bar) + var(--cb)); }
   .cta-final { padding: 4.5rem 1.5rem; }
 }
 @media (max-width: 1000px) { .hv-stage { --cw: 210px; --gap: 172px; } }
-@media (max-width: 768px) {
+@media (max-width: 468px) {
   .hv-stage { --cw: 176px; --gap: 126px; }
   .hv-slide { padding: 8px 8px 11px; border-radius: 14px; }
   .hv-name { font-size: .76rem; } .hv-price { font-size: .86rem; } .hv-go { display: none; }
