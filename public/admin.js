@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -2040,12 +2040,13 @@
   const etqChave = (p, v) => `${p.id}|${v ? v.tamanho || '' : ''}|${v ? v.cor || '' : ''}`;
   window.abrirEtiquetas = async function () {
     if (!produtos.length) { try { produtos = await api('/produtos?all=1'); } catch (_) {} }
-    try { const c = JSON.parse(localStorage.getItem(ETQ_CFG) || '{}'); if (c.w) $('etq-w').value = c.w; if (c.h) $('etq-h').value = c.h; if (c.p !== undefined) $('etq-preco').value = c.p; } catch (_e) { /* padrão */ }
+    try { const c = JSON.parse(localStorage.getItem(ETQ_CFG) || '{}'); if (c.w) $('etq-w').value = c.w; if (c.h) $('etq-h').value = c.h; if (c.p !== undefined) $('etq-preco').value = c.p; if (c.f) $('etq-fmt').value = c.f; etqFmt(); } catch (_e) { /* padrão */ }
     trocarAba('etiquetas');
     etqRender();
     setTimeout(() => $('ent-cod') && $('ent-cod').focus(), 200);
   };
-  window.etqSalvarCfg = function () { try { localStorage.setItem(ETQ_CFG, JSON.stringify({ w: $('etq-w').value, h: $('etq-h').value, p: $('etq-preco').value })); } catch (_e) { /* ok */ } };
+  window.etqFmt = function () { const a4 = $('etq-fmt').value === 'a4'; $('etq-pular-box').style.display = a4 ? '' : 'none'; };
+  window.etqSalvarCfg = function () { try { localStorage.setItem(ETQ_CFG, JSON.stringify({ w: $('etq-w').value, h: $('etq-h').value, p: $('etq-preco').value, f: $('etq-fmt').value })); } catch (_e) { /* ok */ } };
   function etqLinhas() {
     const q = semAcentoAdm($('etq-busca').value);
     const out = [];
@@ -2083,7 +2084,7 @@
     etqRender();
   };
 
-  function etqHtml(lista, W, H, comPreco) {
+  function etqHtml(lista, W, H, comPreco, a4, pular) {
     const pad = 1.5;
     const faixaLogo = Math.min(7, H * 0.2);            // faixa da logo (esquerda)
     const faixaPreco = comPreco ? Math.min(7, H * 0.22) : 0; // faixa do preço (direita), fora do código
@@ -2099,10 +2100,21 @@
       const lab = [e.tamanho, e.cor].filter(Boolean).join(' ');
       const svg = eanSvg(e.gtin, mod, alt);
       const um = `<div class="l"><div class="lg"><img src="${base}/img/nimari-logo-etiqueta.png" alt=""></div><div class="m"><div class="n">${esc(e.nome)}</div><div class="v">${esc(lab)}</div><div class="b">${svg || ''}</div><div class="d">${esc(e.gtin)}</div></div>${comPreco ? `<div class="p"><span>${esc(brl(e.preco))}</span></div>` : ''}</div>`;
-      return um.repeat(e.qtd);
-    }).join('');
+      return Array(e.qtd).fill(um);
+    }).flat();
+    let corpo, cssA4 = '';
+    if (a4) {
+      const M = 8, G = 1.5;
+      const cols = Math.max(1, Math.floor((210 - 2 * M + G) / (W + G)));
+      const rows = Math.max(1, Math.floor((297 - 2 * M + G) / (H + G)));
+      const todas = Array(Math.max(0, pular || 0)).fill('<div class="l vazia"></div>').concat(etq);
+      const pgs = [];
+      for (let i = 0; i < todas.length; i += cols * rows) pgs.push(`<div class="pg">${todas.slice(i, i + cols * rows).join('')}</div>`);
+      corpo = pgs.join('');
+      cssA4 = `@page{size:A4;margin:0}.pg{width:210mm;height:297mm;padding:${M}mm;display:grid;grid-template-columns:repeat(${cols},${W}mm);grid-auto-rows:${H}mm;gap:${G}mm;align-content:start;justify-content:start;page-break-after:always;break-after:page;overflow:hidden}.l{page-break-after:auto;break-after:auto;border:.2mm dashed #bbb}.l.vazia{border-color:transparent}@media screen{.pg{background:#fff;margin:0 auto 8px}.l{margin:0!important}}`;
+    } else corpo = etq.join('');
     return `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas Nimari</title><style>
-      @page{size:${un(W)} ${un(H)};margin:0}
+      ${a4 ? '' : `@page{size:${un(W)} ${un(H)};margin:0}`}
       *{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}
       .l{width:${un(W)};height:${un(H)};padding:${un(pad)};overflow:hidden;page-break-after:always;break-after:page;font-family:Arial,Helvetica,sans-serif;color:#000;display:flex;align-items:stretch;gap:${un(comPreco ? 0.5 : 0.25)}}
       .lg{flex:0 0 ${un(faixaLogo)};display:flex;align-items:center;justify-content:center}
@@ -2115,7 +2127,8 @@
       .p{flex:0 0 ${un(faixaPreco)};display:flex;align-items:center;justify-content:center}
       .p span{writing-mode:vertical-rl;transform:rotate(180deg);font-weight:700;font-size:${fPreco}pt;white-space:nowrap;line-height:1}
       @media screen{body{background:#ddd;padding:8px}.l{background:#fff;margin:0 0 8px;border:1px dashed #999}}
-    </style></head><body>${etq}</body></html>`;
+      ${cssA4}
+    </style></head><body>${corpo}</body></html>`;
   }
   window.etqImprimir = async function () {
     const msg = $('etq-msg');
@@ -2135,7 +2148,7 @@
     try {
       const r = await api('/etiquetas/codigos', { method: 'POST', body: JSON.stringify({ itens: sel }) });
       const sem = r.etiquetas.filter((e) => !eanModulos(e.gtin));
-      const html = etqHtml(r.etiquetas.filter((e) => eanModulos(e.gtin)), W, H, $('etq-preco').value === '1');
+      const html = etqHtml(r.etiquetas.filter((e) => eanModulos(e.gtin)), W, H, $('etq-preco').value === '1', $('etq-fmt').value === 'a4', Math.max(0, parseInt($('etq-pular').value, 10) || 0));
       w.document.open(); w.document.write(html); w.document.close();
       w.focus();
       const imgs = Array.from(w.document.images);

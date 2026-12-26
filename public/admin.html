@@ -539,6 +539,8 @@
       <div class="grid" style="margin:12px 0;">
         <div><label for="etq-w">Largura da etiqueta (mm)</label><input id="etq-w" type="number" min="20" max="110" value="50" oninput="etqSalvarCfg()"></div>
         <div><label for="etq-h">Altura da etiqueta (mm)</label><input id="etq-h" type="number" min="15" max="100" value="30" oninput="etqSalvarCfg()"></div>
+        <div><label for="etq-fmt">Imprimir em</label><select id="etq-fmt" onchange="etqFmt();etqSalvarCfg()"><option value="rolo">Impressora de etiquetas (rolo)</option><option value="a4">Folha A4 (impressora comum)</option></select></div>
+        <div id="etq-pular-box" style="display:none"><label for="etq-pular">Pular etiquetas já usadas da folha</label><input id="etq-pular" type="number" min="0" max="200" value="0"></div>
         <div><label for="etq-preco">Mostrar preço</label><select id="etq-preco" onchange="etqSalvarCfg()"><option value="1">Sim (venda)</option><option value="0">Não (presente)</option></select></div>
         <div><label for="etq-busca">Filtrar produtos</label><input id="etq-busca" placeholder="Nome, marca ou código" oninput="etqRender()"></div>
       </div>
@@ -593,6 +595,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=23"></script>
+<script src="admin.js?v=24"></script>
 </body>
 </html>
