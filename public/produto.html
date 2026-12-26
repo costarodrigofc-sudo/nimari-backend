@@ -320,7 +320,6 @@
             <h2 class="sec-h">Sobre o produto</h2>
             <p>${esc(P.descricao || 'Produto selecionado pela NIMARI.')}</p>
             <div class="facts">
-              ${P.marca ? `<span><b>Marca:</b> ${esc(P.marca)}</span>` : ''}
               <span><b>Categoria:</b> ${esc(catTxt || CAT[P.categoria] || '')}</span>
             </div>
           </div>
