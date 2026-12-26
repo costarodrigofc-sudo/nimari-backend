@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -668,7 +668,7 @@
 
   /* ── IMPORTAÇÃO EM LOTE ── */
   const fmtVariacoesCelula = (vs) =>
-    (Array.isArray(vs) ? vs : []).map((v) => `${v.tamanho || ''}/${v.cor || ''}/${v.estoque ?? ''}`).join('; ');
+    (Array.isArray(vs) ? vs : []).map((v) => `${v.tamanho || ''}/${v.cor || ''}/${v.estoque ?? ''}${v.gtin ? '/' + v.gtin : ''}`).join('; ');
 
   function parseVariacoesCelula(txt) {
     return String(txt || '')
@@ -676,8 +676,9 @@
       .map((s) => s.trim())
       .filter(Boolean)
       .map((parte) => {
-        const [tamanho = '', cor = '', estoque = ''] = parte.split('/').map((x) => x.trim());
-        return { tamanho, cor, estoque };
+        const [tamanho = '', cor = '', estoque = '', gtin = ''] = parte.split('/').map((x) => x.trim());
+        const g = gtin.replace(/\D+/g, '');
+        return g ? { tamanho, cor, estoque, gtin: g } : { tamanho, cor, estoque };
       });
   }
 
@@ -707,7 +708,7 @@
         })
       : [
           { codigo: '', nome: 'Sabonete Líquido', preco: 39.9, preco_antigo: 49.9, categoria: 'cosmeticos', subcategoria: 'pele', marca: '', descricao: 'Hidratação diária', imagem: '', selo: 'novo', estoque: 10, variacoes: '', ativo: 'Sim' },
-          { codigo: '', nome: 'Baby Doll Carol', preco: 75, preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', marca: '', descricao: 'Conforto e elegância', imagem: '', selo: '', estoque: '', variacoes: 'M/Preto/2; G/Preto/1', ativo: 'Sim' },
+          { codigo: '', nome: 'Baby Doll Carol', preco: 75, preco_antigo: '', categoria: 'confeccao', subcategoria: 'intima-fem', marca: '', descricao: 'Conforto e elegância', imagem: '', selo: '', estoque: '', variacoes: 'M/Preto/2/7891000100103; G/Preto/1', ativo: 'Sim' },
         ];
     const ws = XLSX.utils.json_to_sheet(linhas);
     ws['!cols'] = [14, 34, 10, 12, 12, 16, 14, 40, 40, 10, 9, 36, 7].map((wch) => ({ wch }));

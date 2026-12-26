@@ -569,7 +569,7 @@
       <p style="color:var(--mut);font-size:.88rem;margin-bottom:12px;">
         <strong>Dica:</strong> clique em <strong>Baixar produtos</strong>, edite a planilha (preços, estoque, descrições...) e importe de volta.<br>
         Colunas: <code>codigo</code>, <code>nome</code> (obrigatória), <code>preco</code>, <code>preco_antigo</code>, <code>categoria</code>, <code>subcategoria</code>, <code>marca</code>, <code>descricao</code>, <code>imagem</code> (várias separadas por ;), <code>selo</code>, <code>estoque</code>, <code>variacoes</code> e <code>ativo</code> (Sim/Não).<br>
-        Variações: <code>Tamanho/Cor/Estoque</code> separados por ; &mdash; ex.: <code>M/Preto/2; G/Preto/1; Único//5</code>.<br>
+        Variações: <code>Tamanho/Cor/Estoque/Código de barras</code> separados por ; &mdash; ex.: <code>M/Preto/2/2000000000015; G/Preto/1; Único//5</code> (o código de barras é opcional).<br>
         O <strong>código</strong> identifica o produto: mantendo o código, a importação <strong>atualiza</strong> sem duplicar.
       </p>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
@@ -595,6 +595,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=24"></script>
+<script src="admin.js?v=25"></script>
 </body>
 </html>
