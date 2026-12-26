@@ -714,6 +714,18 @@
     ws['!cols'] = [14, 34, 10, 12, 12, 16, 14, 40, 40, 10, 9, 36, 7].map((wch) => ({ wch }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Produtos');
+    if (produtos.length) {
+      // aba só para consulta: um código de barras por linha (por variação quando há variações)
+      const cod = [];
+      produtos.forEach((p) => {
+        const vs = Array.isArray(p.variacoes) ? p.variacoes : [];
+        if (vs.length) vs.forEach((v) => cod.push({ produto: p.nome, tamanho: v.tamanho || '', cor: v.cor || '', estoque: v.estoque ?? '', codigo_de_barras: String(v.gtin || ''), codigo_produto: p.sku }));
+        else cod.push({ produto: p.nome, tamanho: '', cor: '', estoque: p.estoque ?? '', codigo_de_barras: String(p.gtin || ''), codigo_produto: p.sku });
+      });
+      const wc = XLSX.utils.json_to_sheet(cod);
+      wc['!cols'] = [40, 10, 18, 9, 18, 24].map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, wc, 'Códigos de barras');
+    }
     XLSX.writeFile(wb, `produtos_nimari_${new Date().toISOString().slice(0, 10)}.xlsx`);
     toast(produtos.length ? `${produtos.length} produto(s) exportado(s).` : 'Modelo baixado (ainda não há produtos).');
   };
