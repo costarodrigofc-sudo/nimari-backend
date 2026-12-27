@@ -2073,6 +2073,41 @@ app.post(
   })
 );
 
+// Gera o código interno de todos os itens que ainda não têm código de barras (sem imprimir nada)
+app.post(
+  '/api/etiquetas/gerar-pendentes',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r = await client.query('SELECT id, gtin, variacoes FROM produtos ORDER BY id FOR UPDATE');
+      let gerados = 0; let produtosAlterados = 0;
+      for (const row of r.rows) {
+        const vars = (Array.isArray(row.variacoes) ? row.variacoes : []).map((v) => ({ ...v }));
+        if (vars.length) {
+          let mudou = false;
+          for (const v of vars) {
+            if (!v.gtin) { v.gtin = await proximoGtinInterno(client); gerados += 1; mudou = true; }
+          }
+          if (mudou) { await client.query('UPDATE produtos SET variacoes = $1::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(vars), row.id]); produtosAlterados += 1; }
+        } else if (!row.gtin) {
+          const g = await proximoGtinInterno(client);
+          await client.query('UPDATE produtos SET gtin = $1, updated_at = NOW() WHERE id = $2', [g, row.id]);
+          gerados += 1; produtosAlterados += 1;
+        }
+      }
+      await client.query('COMMIT');
+      res.json({ gerados, produtos: produtosAlterados });
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  })
+);
+
 // Entrada de estoque (por bipe ou manual): soma a quantidade ao produto ou à variação
 app.post(
   '/api/estoque/entrada',

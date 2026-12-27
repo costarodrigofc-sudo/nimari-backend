@@ -545,6 +545,7 @@
         <div><label for="etq-busca">Filtrar produtos</label><input id="etq-busca" placeholder="Nome, marca ou código" oninput="etqRender()"></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <button type="button" class="btn sec sm" onclick="gerarPendentes()">Gerar códigos que faltam</button>
         <button type="button" class="btn sec sm" onclick="etqPreencher('estoque')">Quantidade = estoque</button>
         <button type="button" class="btn sec sm" onclick="etqPreencher('um')">1 de cada</button>
         <button type="button" class="btn sec sm" onclick="etqPreencher('zero')">Zerar</button>
@@ -595,6 +596,6 @@
 <div class="toast" id="toast"></div>
 
 <script>window.NIMARI_API_URL = '/api';</script>
-<script src="admin.js?v=26"></script>
+<script src="admin.js?v=27"></script>
 </body>
 </html>

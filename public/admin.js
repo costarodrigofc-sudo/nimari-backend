@@ -2058,6 +2058,15 @@
     etqRender();
     setTimeout(() => $('ent-cod') && $('ent-cod').focus(), 200);
   };
+  window.gerarPendentes = async function () {
+    if (!window.confirm('Gerar o código de barras interno de todos os itens que ainda não têm um? Nada é impresso.')) return;
+    try {
+      const r = await api('/etiquetas/gerar-pendentes', { method: 'POST', body: '{}' });
+      toast(r.gerados ? `${r.gerados} código(s) gerado(s) em ${r.produtos} produto(s).` : 'Todos os itens já têm código de barras.');
+      await carregarProdutos();
+      etqRender();
+    } catch (e) { toast(e.message, true); }
+  };
   window.etqFmt = function () { const a4 = $('etq-fmt').value === 'a4'; $('etq-pular-box').style.display = a4 ? '' : 'none'; };
   window.etqSalvarCfg = function () { try { localStorage.setItem(ETQ_CFG, JSON.stringify({ w: $('etq-w').value, h: $('etq-h').value, p: $('etq-preco').value, f: $('etq-fmt').value })); } catch (_e) { /* ok */ } };
   function etqLinhas() {
