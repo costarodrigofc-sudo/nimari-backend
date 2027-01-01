@@ -219,6 +219,13 @@ CREATE TABLE IF NOT EXISTS config_loja (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 INSERT INTO config_loja (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS promocao_loja (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  dados JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO promocao_loja (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 `;
 
 async function ensureSchema() {
@@ -814,7 +821,13 @@ app.get(
       : 'SELECT * FROM produtos WHERE ativo = TRUE ORDER BY id DESC';
     const { rows } = await pool.query(sql);
     const admin = Boolean(getSession(req));
-    res.json(rows.map((r) => serialize(r, admin)));
+    const promo = admin ? null : await promoVigente();
+    res.json(rows.map((r) => {
+      const a = aplicarPromo(r, promo);
+      const o = serialize(a.row, admin);
+      if (a.pct) o.promoPct = a.pct;
+      return o;
+    }));
   })
 );
 
@@ -1250,10 +1263,11 @@ async function reservarItens(client, brutos, { admin = false } = {}) {
   const ids = [...new Set(lista.map((i) => i.id))];
 
   const { rows } = await client.query(
-    'SELECT id, sku, nome, preco, estoque, ativo, badge, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+    'SELECT id, sku, nome, preco, preco_antigo, categoria, subcategoria, estoque, ativo, badge, variacoes FROM produtos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
     [ids]
   );
   const prods = new Map(rows.map((r) => [r.id, lerProdutoLock(r)]));
+  const promo = admin ? null : await promoVigente();
 
   const problemas = [];
   const itens = [];
@@ -1291,13 +1305,15 @@ async function reservarItens(client, brutos, { admin = false } = {}) {
     }
 
     const precoTabela = Number(p.preco);
-    const preco = it.precoLivre === null ? precoTabela : it.precoLivre;
+    const ap = it.precoLivre === null ? aplicarPromo(p, promo) : { row: p, pct: 0 };
+    const preco = it.precoLivre === null ? Number(ap.row.preco) : it.precoLivre;
     const sub = arred(preco * it.qty);
     const tam = v ? v.tamanho || '' : '';
     const cor = v ? v.cor || '' : '';
     itens.push({
       produto_id: it.id, sku: p.sku, nome: p.nome, tamanho: tam, cor, variacao: varLabel(tam, cor),
       preco, preco_tabela: precoTabela, qty: it.qty, subtotal: sub,
+      ...(ap.pct ? { promo_pct: ap.pct } : {}),
       ...(p.custo !== null && p.custo !== undefined ? { custo: Number(p.custo) } : {}),
     });
     subtotal += sub;
@@ -2383,6 +2399,113 @@ const CONFIG_PADRAO = {
   rodape: '',
 };
 
+// ==========================================
+// PROMOÇÃO POR TEMPO LIMITADO (campanha com horário final único)
+// ==========================================
+let promoCache = { t: 0, dados: null };
+async function lerPromoBruta() {
+  if (promoCache.dados && Date.now() - promoCache.t < 3000) return promoCache.dados;
+  const { rows } = await pool.query('SELECT dados FROM promocao_loja WHERE id = 1');
+  promoCache = { t: Date.now(), dados: (rows[0] && rows[0].dados) || {} };
+  return promoCache.dados;
+}
+// devolve a campanha só se estiver valendo agora (senão null)
+async function promoVigente() {
+  const d = await lerPromoBruta();
+  if (!d || !d.ativa) return null;
+  const agora = Date.now();
+  const ini = Date.parse(d.inicio);
+  const fim = Date.parse(d.fim);
+  if (!Number.isFinite(ini) || !Number.isFinite(fim) || agora < ini || agora >= fim) return null;
+  const pct = Number(d.percentual);
+  if (!(pct > 0 && pct < 100)) return null;
+  return { ...d, percentual: pct, fimMs: fim };
+}
+// aplica a campanha a uma linha de produto; devolve a linha com o preço final e o % aplicado
+function aplicarPromo(row, promo) {
+  if (!promo) return { row, pct: 0 };
+  const preco = Number(row.preco) || 0;
+  if (preco <= 0) return { row, pct: 0 };
+  const e = promo.escopo || {};
+  const dentro = e.tudo
+    || (Array.isArray(e.categorias) && e.categorias.includes(row.categoria))
+    || (row.subcategoria && Array.isArray(e.subcategorias) && e.subcategorias.includes(row.subcategoria))
+    || (Array.isArray(e.produtos) && e.produtos.includes(Number(row.id)));
+  if (!dentro) return { row, pct: 0 };
+  const antigo = row.preco_antigo == null ? 0 : Number(row.preco_antigo);
+  if (!promo.incluirPromocionais && antigo > preco) return { row, pct: 0 }; // já está em promoção
+  const novo = Number((preco * (1 - promo.percentual / 100)).toFixed(2));
+  if (!(novo > 0 && novo < preco)) return { row, pct: 0 };
+  // mp_link vazio: o link fixo do Mercado Pago cobraria o preço cheio
+  return { row: { ...row, preco: novo, preco_antigo: preco, mp_link: '' }, pct: promo.percentual };
+}
+
+function limparPromo(b) {
+  const x = b && typeof b === 'object' ? b : {};
+  const pct = Number(String(x.percentual ?? '').replace(',', '.'));
+  const ini = Date.parse(x.inicio);
+  const fim = Date.parse(x.fim);
+  const ativa = x.ativa === true;
+  if (ativa) {
+    if (!(pct >= 1 && pct <= 90)) throw new ValidationError('O desconto deve ficar entre 1% e 90%.');
+    if (!Number.isFinite(ini) || !Number.isFinite(fim)) throw new ValidationError('Informe o início e o fim da promoção.');
+    if (fim <= ini) throw new ValidationError('O fim precisa ser depois do início.');
+    if (fim - ini > 1000 * 60 * 60 * 24 * 60) throw new ValidationError('A promoção pode durar no máximo 60 dias.');
+  }
+  const e = x.escopo && typeof x.escopo === 'object' ? x.escopo : {};
+  const lista = (v, max, tam) => (Array.isArray(v) ? v : []).map((i) => text(i, tam)).filter(Boolean).slice(0, max);
+  const escopo = {
+    tudo: e.tudo === true,
+    categorias: lista(e.categorias, 20, 40),
+    subcategorias: lista(e.subcategorias, 200, 60),
+    produtos: [...new Set((Array.isArray(e.produtos) ? e.produtos : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 1000),
+  };
+  if (ativa && !escopo.tudo && !escopo.categorias.length && !escopo.subcategorias.length && !escopo.produtos.length) {
+    throw new ValidationError('Escolha a loja toda, ou pelo menos uma categoria, subcategoria ou produto.');
+  }
+  return {
+    ativa,
+    percentual: Number.isFinite(pct) ? Math.round(pct * 10) / 10 : 0,
+    inicio: Number.isFinite(ini) ? new Date(ini).toISOString() : '',
+    fim: Number.isFinite(fim) ? new Date(fim).toISOString() : '',
+    rotulo: text(x.rotulo, 60),
+    incluirPromocionais: x.incluirPromocionais === true,
+    escopo,
+  };
+}
+
+// público: só o necessário para mostrar a faixa e o cronômetro
+app.get(
+  '/api/promocao',
+  wrap(async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const pr = await promoVigente();
+    if (!pr) return res.json({ ativa: false, agora: Date.now() });
+    res.json({ ativa: true, percentual: pr.percentual, fim: pr.fimMs, rotulo: pr.rotulo || '', agora: Date.now() });
+  })
+);
+app.get(
+  '/api/promocao/config',
+  requireAdmin,
+  wrap(async (_req, res) => {
+    promoCache = { t: 0, dados: null };
+    const d = await lerPromoBruta();
+    const pr = await promoVigente();
+    res.json({ config: d, vigente: Boolean(pr), agora: Date.now() });
+  })
+);
+app.put(
+  '/api/promocao/config',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const novo = limparPromo(req.body);
+    await pool.query('UPDATE promocao_loja SET dados = $1::jsonb, updated_at = NOW() WHERE id = 1', [JSON.stringify(novo)]);
+    promoCache = { t: 0, dados: null };
+    const pr = await promoVigente();
+    res.json({ config: novo, vigente: Boolean(pr), agora: Date.now() });
+  })
+);
+
 async function lerConfig() {
   const { rows } = await pool.query('SELECT dados FROM config_loja WHERE id = 1');
   return { ...CONFIG_PADRAO, ...(rows[0] ? rows[0].dados : {}) };
@@ -3137,7 +3260,10 @@ app.get(
   wrap(async (req, res) => {
     const row = await buscarProdutoPublico(req.params.ident);
     if (!row) return paginaNaoEncontrada(res);
-    const p = produtoPublico(row);
+    const promoVig = await promoVigente();
+    const promoAp = aplicarPromo(row, promoVig);
+    const p = produtoPublico(promoAp.row);
+    if (promoAp.pct) p.promoPct = promoAp.pct;
     if (req.params.ident !== p.url.split('/').pop()) return res.redirect(301, p.url); // link antigo (código) → link bonito
 
     // Relacionados: mesma subcategoria > mesma marca > mesma categoria, preço parecido; ignora esgotados
@@ -3152,7 +3278,7 @@ app.get(
         LIMIT 8`,
       [p.id, row.categoria, row.subcategoria || '', row.marca || '', Number(row.preco) || 0]
     );
-    const relacionados = rel.rows.map(produtoPublico).map((x) => ({
+    const relacionados = rel.rows.map((r) => produtoPublico(aplicarPromo(r, promoVig).row)).map((x) => ({
       id: x.id, nome: x.nome, preco: x.preco, precoAntigo: x.precoAntigo, imagem: x.imagem, url: x.url, esgotado: x.esgotado, badge: x.badge,
     }));
 

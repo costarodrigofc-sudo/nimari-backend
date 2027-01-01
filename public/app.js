@@ -319,6 +319,7 @@
               <div class="product-price-row">
                 <span class="product-price">${formatBRL(p.preco)}</span>
                 ${hasOld ? `<span class="product-price-old">${formatBRL(oldNum)}</span>` : ''}
+                ${p.promoPct ? `<span class="promo-tag">-${String(p.promoPct).replace('.', ',')}%</span>` : ''}
               </div>
               ${low ? `<p class="product-stock-low">${p.estoque === 1 ? 'Última unidade' : `Últimas ${p.estoque} unidades`}</p>` : ''}
               <div class="product-actions" onclick="event.stopPropagation()">
@@ -363,6 +364,17 @@
     } catch (_) { /* mantém a lista padrão do HTML */ }
   }
 
+  // o preço do carrinho acompanha o preço de hoje (promoção que começou ou terminou)
+  function repriceCart() {
+    let mudou = false;
+    state.cart.forEach((i) => {
+      const p = state.produtos.find((x) => String(x.id) === String(i.id));
+      if (p && Number(p.preco) !== parsePriceNum(i.preco)) { i.preco = p.preco; mudou = true; }
+    });
+    if (mudou) { try { renderCart(); } catch (_e) { /* carrinho ainda não montado */ } }
+  }
+  document.addEventListener('nimari:promo-fim', () => { loadProducts(); });
+
   async function loadProducts() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.products) || '[]');
@@ -378,6 +390,7 @@
         const remote = await res.json();
         if (Array.isArray(remote)) {
           state.produtos = remote.map(normalizeProduct).filter(Boolean);
+          repriceCart();
           saveAllToStorage();
           applySortAndFilter();
           return;

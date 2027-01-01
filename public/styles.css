@@ -813,3 +813,5 @@ footer { background: #1A1A1A; padding: 4rem 2rem 2rem; }
 .cdot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.16); flex: none; }
 .cdot-more { font-size: .66rem; color: var(--ink-lt); line-height: 1; margin-left: 1px; }
 @media (max-width: 768px) { .cdot { width: 10px; height: 10px; } .product-colors { gap: 4px; margin-bottom: .35rem; } }
+
+.promo-tag { font-size: .68rem; font-weight: 600; letter-spacing: .04em; color: #fff; background: #b23a61; border-radius: 4px; padding: 2px 6px; align-self: center; }

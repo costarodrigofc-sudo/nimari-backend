@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -99,12 +99,12 @@
   window.trocarAba = function (aba) {
     const menu = aba === 'form' || aba === 'lote' || aba === 'etiquetas' ? 'lista' : aba;
     document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === menu));
-    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios', 'categorias', 'etiquetas'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
+    ['painel', 'lista', 'form', 'vendas', 'clientes', 'config', 'lote', 'relatorios', 'categorias', 'etiquetas', 'promo'].forEach((k) => $(`aba-${k}`).classList.toggle('hidden', k !== aba));
     const T = {
       painel: ['Painel inicial', 'Visão geral da loja'], lista: ['Produtos', 'Catálogo e estoque'],
       form: ['Produto', 'Cadastro e edição'], etiquetas: ['Etiquetas e bipe', 'Códigos de barras, impressão e entrada de estoque'], lote: ['Importar planilha', 'Cadastro em lote'],
       vendas: ['Vendas', 'Pedidos, pagamentos e recibos'], clientes: ['Clientes', 'Cadastro e histórico'],
-      config: ['Configurações', 'Dados da loja, recibo e backup'], categorias: ['Subcategorias', 'Criar, renomear e organizar'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
+      config: ['Configurações', 'Dados da loja, recibo e backup'], categorias: ['Subcategorias', 'Criar, renomear e organizar'], promo: ['Promoção relâmpago', 'Desconto por tempo limitado'], relatorios: ['Relatórios', 'Vendas, lucro e desempenho'],
     }[aba] || ['Painel', ''];
     $('pgTitulo').textContent = T[0];
     $('pgSub').textContent = T[1];
@@ -1675,6 +1675,114 @@
     toast('Logo removida. Clique em Salvar configurações.');
   };
 
+
+
+  /* ── PROMOÇÃO POR TEMPO LIMITADO ── */
+  let pmEsc = { categorias: new Set(), subcategorias: new Set(), produtos: new Set() };
+  const pmLocal = (ms) => { const d = new Date(ms); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const pmMs = (v) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : NaN; };
+  window.pmPct = (n) => { $('pm-pct').value = n; pmResumo(); };
+  window.pmAgora = () => { $('pm-ini').value = pmLocal(Date.now()); pmResumo(); };
+  window.pmDur = (h, m) => { const ini = pmMs($('pm-ini').value); const base = Number.isFinite(ini) ? ini : Date.now(); if (!Number.isFinite(ini)) $('pm-ini').value = pmLocal(base); $('pm-fim').value = pmLocal(base + (h * 60 + m) * 60000); pmResumo(); };
+  window.pmHoje = () => { const d = new Date(); d.setHours(23, 59, 0, 0); if (!$('pm-ini').value) $('pm-ini').value = pmLocal(Date.now()); $('pm-fim').value = pmLocal(d.getTime()); pmResumo(); };
+  window.pmModo = () => { const tudo = document.querySelector('input[name=pm-modo]:checked').value === 'tudo'; $('pm-escolher').style.display = tudo ? 'none' : ''; pmResumo(); };
+
+  function pmParticipa(p) {
+    const tudo = document.querySelector('input[name=pm-modo]:checked').value === 'tudo';
+    const dentro = tudo || pmEsc.categorias.has(p.categoria) || (p.subcategoria && pmEsc.subcategorias.has(p.subcategoria)) || pmEsc.produtos.has(Number(p.id));
+    if (!dentro || p.ativo === false) return false;
+    if (!$('pm-incl').checked && Number(p.preco_antigo) > Number(p.preco)) return false;
+    return Number(p.preco) > 0;
+  }
+  function pmResumo() {
+    const n = produtos.filter(pmParticipa).length;
+    const pct = Number(String($('pm-pct').value).replace(',', '.'));
+    const ex = produtos.find(pmParticipa);
+    $('pm-resumo').textContent = `${n} produto(s) ativo(s) participam.` + (ex && pct > 0 ? ` Exemplo: ${ex.nome} de ${brl(ex.preco)} por ${brl(ex.preco * (1 - pct / 100))}.` : '');
+  }
+  function pmRenderCats() {
+    $('pm-cats').innerHTML = CAT_ORDEM.map((cat) => {
+      const subs = (SUBS[cat] || []).map(([v, l]) => `<label style="text-transform:none;letter-spacing:0;font-size:.85rem;display:inline-flex;gap:5px;align-items:center;margin:4px 14px 0 0;font-weight:400;"><input type="checkbox" data-pm-sub="${esc(v)}" ${pmEsc.subcategorias.has(v) ? 'checked' : ''}> ${esc(l)}</label>`).join('');
+      return `<div style="margin-bottom:10px;"><label style="text-transform:none;letter-spacing:0;font-size:.95rem;display:flex;gap:6px;align-items:center;margin:0;"><input type="checkbox" data-pm-cat="${cat}" ${pmEsc.categorias.has(cat) ? 'checked' : ''}> <b>${esc(CAT_LABEL[cat])}</b> <span class="hint" style="margin:0;">(categoria inteira)</span></label><div style="margin-left:24px;">${subs}</div></div>`;
+    }).join('');
+    $('pm-cats').querySelectorAll('[data-pm-cat]').forEach((c) => c.addEventListener('change', () => { c.checked ? pmEsc.categorias.add(c.dataset.pmCat) : pmEsc.categorias.delete(c.dataset.pmCat); pmResumo(); }));
+    $('pm-cats').querySelectorAll('[data-pm-sub]').forEach((c) => c.addEventListener('change', () => { c.checked ? pmEsc.subcategorias.add(c.dataset.pmSub) : pmEsc.subcategorias.delete(c.dataset.pmSub); pmResumo(); }));
+  }
+  function pmRenderChips() {
+    $('pm-chips').innerHTML = [...pmEsc.produtos].map((id) => {
+      const p = produtos.find((x) => Number(x.id) === id);
+      return `<span class="pill" style="text-transform:none;letter-spacing:0;font-size:.78rem;padding:4px 10px;margin:0;">${esc(p ? p.nome : '#' + id)} <a href="#" data-pm-del="${id}" style="color:#fff;margin-left:6px;text-decoration:none;">&times;</a></span>`;
+    }).join('');
+    $('pm-chips').querySelectorAll('[data-pm-del]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); pmEsc.produtos.delete(Number(a.dataset.pmDel)); pmRenderChips(); pmResumo(); }));
+  }
+  function pmStatus(vigente, cfg) {
+    const el = $('pm-status');
+    if (!cfg || !cfg.ativa) { el.className = 'msg'; el.textContent = 'Nenhuma promoção ligada no momento.'; return; }
+    const fim = new Date(cfg.fim).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const ini = new Date(cfg.inicio).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    el.className = 'msg ok';
+    el.textContent = vigente ? `No ar agora: ${cfg.percentual}% até ${fim}.` : (Date.now() < Date.parse(cfg.inicio) ? `Agendada: ${cfg.percentual}% de ${ini} até ${fim}.` : `Encerrada em ${fim}.`);
+  }
+  window.abrirPromo = async function () {
+    trocarAba('promo');
+    try { if (!produtos.length) await carregarProdutos(); } catch (_e) { /* segue */ }
+    let r;
+    try { r = await api('/promocao/config'); } catch (e) { toast(e.message, true); return; }
+    const c = r.config || {};
+    const e = c.escopo || {};
+    pmEsc = { categorias: new Set(e.categorias || []), subcategorias: new Set(e.subcategorias || []), produtos: new Set((e.produtos || []).map(Number)) };
+    $('pm-pct').value = c.percentual || '';
+    $('pm-ini').value = c.inicio ? pmLocal(Date.parse(c.inicio)) : '';
+    $('pm-fim').value = c.fim ? pmLocal(Date.parse(c.fim)) : '';
+    $('pm-rot').value = c.rotulo || '';
+    $('pm-incl').checked = c.incluirPromocionais === true;
+    document.querySelector(`input[name=pm-modo][value=${e.tudo === false || !c.escopo ? 'escolher' : 'tudo'}]`).checked = true;
+    if (!c.escopo) document.querySelector('input[name=pm-modo][value=tudo]').checked = true;
+    pmRenderCats(); pmRenderChips(); pmModo(); pmStatus(r.vigente, c);
+    $('pm-enc').classList.toggle('hidden', !c.ativa);
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    const b = $('pm-busca');
+    if (!b) return;
+    b.addEventListener('input', () => {
+      const q = semAcentoAdm(b.value.trim());
+      if (q.length < 2) { $('pm-res').innerHTML = ''; return; }
+      const achados = produtos.filter((p) => semAcentoAdm(p.nome).includes(q) && !pmEsc.produtos.has(Number(p.id))).slice(0, 6);
+      $('pm-res').innerHTML = achados.map((p) => `<div><a href="#" data-pm-add="${p.id}" style="color:var(--acc2,#d9a);text-decoration:none;">+ ${esc(p.nome)}</a> <span class="hint" style="margin:0;">${brl(p.preco)}</span></div>`).join('') || '<span class="hint">Nenhum produto encontrado.</span>';
+      $('pm-res').querySelectorAll('[data-pm-add]').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); pmEsc.produtos.add(Number(a.dataset.pmAdd)); b.value = ''; $('pm-res').innerHTML = ''; pmRenderChips(); pmResumo(); }));
+    });
+    ['pm-pct', 'pm-incl'].forEach((id) => $(id).addEventListener('input', pmResumo));
+  });
+  function pmCorpo(ativa) {
+    return {
+      ativa,
+      percentual: $('pm-pct').value,
+      inicio: Number.isFinite(pmMs($('pm-ini').value)) ? new Date(pmMs($('pm-ini').value)).toISOString() : '',
+      fim: Number.isFinite(pmMs($('pm-fim').value)) ? new Date(pmMs($('pm-fim').value)).toISOString() : '',
+      rotulo: $('pm-rot').value.trim(),
+      incluirPromocionais: $('pm-incl').checked,
+      escopo: {
+        tudo: document.querySelector('input[name=pm-modo]:checked').value === 'tudo',
+        categorias: [...pmEsc.categorias], subcategorias: [...pmEsc.subcategorias], produtos: [...pmEsc.produtos],
+      },
+    };
+  }
+  window.pmSalvar = async function (ligar) {
+    try {
+      const r = await api('/promocao/config', { method: 'PUT', body: JSON.stringify(pmCorpo(ligar)) });
+      toast(ligar ? 'Promoção salva e ligada.' : 'Promoção salva (desligada).');
+      pmStatus(r.vigente, r.config);
+      $('pm-enc').classList.toggle('hidden', !r.config.ativa);
+    } catch (e) { toast(e.message, true); }
+  };
+  window.pmEncerrar = async function () {
+    if (!window.confirm('Encerrar a promoção agora? Os preços voltam ao normal na hora.')) return;
+    try {
+      const corpo = pmCorpo(false);
+      const r = await api('/promocao/config', { method: 'PUT', body: JSON.stringify(corpo) });
+      toast('Promoção encerrada.'); pmStatus(r.vigente, r.config); $('pm-enc').classList.add('hidden');
+    } catch (e) { toast(e.message, true); }
+  };
 
   /* ── SUBCATEGORIAS (editáveis) ── */
   async function carregarSubs() {
