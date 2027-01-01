@@ -75,6 +75,9 @@
     .chip { min-width: 48px; padding: 10px 16px; background: #fff; border: 1.5px solid var(--rose-dark); border-radius: 4px; font-size: .88rem; font-weight: 500; color: var(--ink); transition: all .2s; }
     .chip:hover:not(:disabled) { border-color: var(--ink); }
     .chip.sel { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .chip.com-dot { display: inline-flex; align-items: center; gap: 8px; }
+    .cdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); flex: none; }
+    .chip.sel .cdot { box-shadow: inset 0 0 0 1px rgba(255,255,255,.55); }
     .chip:disabled { opacity: .4; text-decoration: line-through; cursor: not-allowed; }
     .hint { min-height: 22px; font-size: .84rem; color: var(--ink-lt); margin: 4px 0 0; }
     .hint.warn { color: #B85C5C; font-weight: 500; }
@@ -187,6 +190,7 @@
 <div class="sticky" id="sticky"></div>
 <footer>© NIMARI · Cosméticos &amp; Moda Íntima · <a href="/">Voltar à vitrine</a> · <a href="/privacidade">Privacidade</a> · <a href="#" onclick="nimariCookies();return false">Cookies</a></footer>
 <script src="/analytics.js?v=3"></script>
+<script src="/cores.js?v=1"></script>
 <div class="toast" id="toast"></div>
 <div class="lb" id="lb" onclick="fecharZoom()"><button type="button" aria-label="Fechar">×</button><img id="lbImg" alt=""></div>
 
@@ -259,7 +263,10 @@
   }
 
   function chips(kind, lista, okFn, sel) {
-    return lista.map((x) => `<button type="button" class="chip ${sel(x) ? 'sel' : ''}" data-k="${kind}" data-v="${esc(x)}" ${okFn(x) ? '' : 'disabled'}>${esc(x)}</button>`).join('');
+    return lista.map((x) => {
+      const bg = kind === 'cor' && window.corFundo ? window.corFundo(x) : '';
+      return `<button type="button" class="chip ${sel(x) ? 'sel' : ''}${bg ? ' com-dot' : ''}" data-k="${kind}" data-v="${esc(x)}" ${okFn(x) ? '' : 'disabled'}>${bg ? `<i class="cdot" style="background:${bg}"></i>` : ''}${esc(x)}</button>`;
+    }).join('');
   }
 
   const ICO_WPP = '<svg viewBox="0 0 24 24"><path d="M12.04 2a9.9 9.9 0 0 0-8.5 14.9L2 22l5.25-1.5A9.9 9.9 0 1 0 12.04 2zm0 1.8a8.1 8.1 0 1 1-4.2 15l-.3-.18-3.1.9.92-3-.2-.32A8.1 8.1 0 0 1 12.04 3.8zm-3 3.9c-.2 0-.5.07-.77.37s-1 1-1 2.4 1.02 2.8 1.17 3c.14.2 2 3.2 4.9 4.37 2.4.95 2.9.76 3.4.7.52-.05 1.7-.7 1.9-1.37.24-.68.24-1.26.17-1.38-.07-.12-.26-.2-.55-.34-.3-.15-1.7-.84-1.97-.94-.26-.1-.46-.15-.65.15-.2.3-.74.94-.9 1.13-.17.2-.34.22-.63.07-.3-.15-1.23-.45-2.34-1.44-.87-.77-1.45-1.72-1.62-2-.17-.3-.02-.46.13-.6.13-.13.3-.34.43-.5.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.65-1.57-.9-2.14-.2-.5-.45-.5-.65-.5z"/></svg>';
