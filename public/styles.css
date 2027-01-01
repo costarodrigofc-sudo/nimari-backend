@@ -807,3 +807,9 @@ footer { background: #1A1A1A; padding: 4rem 2rem 2rem; }
 
 /* aviso de privacidade no carrinho */
 .cart-lgpd { font-size: .68rem; color: var(--ink-lt); margin: -.4rem 0 .9rem; line-height: 1.4; }
+
+/* bolinhas de cor nos cards */
+.product-colors { display: flex; align-items: center; gap: 5px; margin: 0 0 .45rem; min-height: 12px; }
+.cdot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.16); flex: none; }
+.cdot-more { font-size: .66rem; color: var(--ink-lt); line-height: 1; margin-left: 1px; }
+@media (max-width: 768px) { .cdot { width: 10px; height: 10px; } .product-colors { gap: 4px; margin-bottom: .35rem; } }
