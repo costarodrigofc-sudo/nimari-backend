@@ -2053,7 +2053,7 @@ app.post(
   wrap(async (req, res) => {
     const lista = Array.isArray(req.body && req.body.itens) ? req.body.itens : [];
     if (!lista.length) throw new ValidationError('Escolha ao menos um item.');
-    if (lista.length > 200) throw new ValidationError('Máximo de 200 itens por impressão.');
+    if (lista.length > 2000) throw new ValidationError('Máximo de 2000 itens por impressão.');
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

@@ -9,7 +9,7 @@
       ['infantil-cosm', 'Infantil'], ['outros-cosm', 'Outros'],
     ],
     confeccao: [
-      ['intima-fem', 'Moda Íntima Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
+      ['intima-fem', 'Moda Íntima Feminina'],['moda-fem', 'Moda Feminina'], ['intima-inf', 'Moda Íntima Infantil'],
       ['sutia', 'Sutiã'], ['calcinha', 'Calcinha'], ['outros-conf', 'Outros'],
     ],
     kit: [['kit-presente', 'Kit Presente']],
@@ -2288,7 +2288,7 @@
       msg.className = 'msg ok';
       msg.textContent = `${r.etiquetas.reduce((a, e) => a + e.qtd, 0)} etiqueta(s) enviadas para impressão.${novos ? ` ${novos} código(s) interno(s) novo(s) criado(s).` : ''}${sem.length ? ` Atenção: ${sem.length} item(ns) com código de 14 dígitos não puderam ser desenhados.` : ''}`;
       carregarProdutos().then(etqRender).catch(() => {});
-    } catch (e) { w.close(); msg.textContent = `Erro: ${e.message}`; }
+    } catch (e) { w.close(); msg.className = "msg err"; msg.textContent = `Erro: ${e.message}`; toast(e.message, true); }
   };
 
   /* ---- entrada de estoque por bipe ---- */
